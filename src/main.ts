@@ -1,5 +1,11 @@
 import * as THREE from "three";
 import { HumanoidRig, type CharacterSpec, type ActionState } from "./entities/HumanoidRig";
+import { mountMobileControls } from './mobileControls';
+import type { VirtualStickState } from './mobileControls';
+let __mobileStickState: VirtualStickState = { x: 0, y: 0, active: false };
+typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
+void __mobileStickState;
+(window as any).__tougenMobileStick = () => __mobileStickState;
 
 export interface InputSnapshot {
   moveX: number;
