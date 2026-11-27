@@ -12,27 +12,28 @@ export interface MobileControlsHandle {
   destroy: () => void;
 }
 
+// タッチ操作が主体のモバイル端末のみ true を返す（PCのウィンドウ縮小では true にしない）
 export function detectMobileDevice(): boolean {
-  if (typeof window === 'undefined') return false;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const isIpadDesktopUa = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   const coarsePointer =
     typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 540 && window.innerWidth <= 980;
-  return Boolean((coarsePointer || touchCapable) && smallViewport);
+    window.matchMedia('(pointer: coarse)').matches &&
+    window.matchMedia('(hover: none)').matches;
+
+  return Boolean(isMobileUa || isIpadDesktopUa || coarsePointer);
 }
 
 export function computeUiScale(): number {
   if (typeof window === 'undefined') return 1;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const minSide = Math.min(w, h);
-
-  if (!detectMobileDevice() && w > 980) {
-    return Math.max(0.85, Math.min(1.1, w / 1440));
+  if (!detectMobileDevice()) {
+    return 1;
   }
+  const minSide = Math.min(window.innerWidth, window.innerHeight);
   const raw = minSide / 820;
-  return Math.max(0.36, Math.min(0.52, Number(raw.toFixed(3))));
+  return Math.max(0.38, Math.min(0.55, Number(raw.toFixed(3))));
 }
 
 function isInsideStick(el: Element): boolean {
@@ -61,64 +62,56 @@ export function mountMobileControls(options?: {
       --edge-pad: 6px;
     }
 
-    @media (pointer: coarse), (max-width: 980px) {
-      :root {
-        --edge-pad: 6px;
-      }
-
-      [data-hud],
-      .hud,
-      .ui-panel,
-      .game-hud,
-      .top-bar,
-      .match-bar,
-      .status-panel,
-      .combo-panel,
-      .info-box,
-      #hud {
-        transform-origin: top left;
-        zoom: var(--ui-scale);
-      }
-
-      button,
-      .btn,
-      .action-btn,
-      .skill-btn {
-        font-size: calc(10px * var(--ui-scale) + 5px) !important;
-        padding: calc(3px * var(--ui-scale) + 1px) calc(6px * var(--ui-scale) + 2px) !important;
-        border-radius: 8px !important;
-      }
-
-      .action-buttons,
-      .skill-buttons,
-      .controls-right,
-      [data-action-pad] {
-        right: calc(var(--edge-pad) + env(safe-area-inset-right, 0px)) !important;
-        bottom: calc(var(--edge-pad) + env(safe-area-inset-bottom, 0px)) !important;
-        transform: scale(calc(var(--ui-scale) * 1.1)) !important;
-        transform-origin: bottom right !important;
-        gap: 4px !important;
-      }
+    /* モバイル端末かつ html.tougen-is-mobile のときだけモバイルUI調整を適用 */
+    html.tougen-is-mobile [data-hud],
+    html.tougen-is-mobile .hud,
+    html.tougen-is-mobile .ui-panel,
+    html.tougen-is-mobile .game-hud,
+    html.tougen-is-mobile .top-bar,
+    html.tougen-is-mobile .match-bar,
+    html.tougen-is-mobile .status-panel,
+    html.tougen-is-mobile .combo-panel,
+    html.tougen-is-mobile .info-box,
+    html.tougen-is-mobile #hud {
+      transform-origin: top left;
+      zoom: var(--ui-scale);
     }
 
-    /* スティック自体は zoom / transform の影響を受けない固定座標にする */
+    html.tougen-is-mobile button,
+    html.tougen-is-mobile .btn,
+    html.tougen-is-mobile .action-btn,
+    html.tougen-is-mobile .skill-btn {
+      font-size: calc(10px * var(--ui-scale) + 5px) !important;
+      padding: calc(3px * var(--ui-scale) + 1px) calc(6px * var(--ui-scale) + 2px) !important;
+      border-radius: 8px !important;
+    }
+
+    html.tougen-is-mobile .action-buttons,
+    html.tougen-is-mobile .skill-buttons,
+    html.tougen-is-mobile .controls-right,
+    html.tougen-is-mobile [data-action-pad] {
+      right: calc(var(--edge-pad) + env(safe-area-inset-right, 0px)) !important;
+      bottom: calc(var(--edge-pad) + env(safe-area-inset-bottom, 0px)) !important;
+      transform: scale(calc(var(--ui-scale) * 1.1)) !important;
+      transform-origin: bottom right !important;
+      gap: 4px !important;
+    }
+
     #${containerId} {
-      position: fixed !important;
-      left: 14px !important;
-      bottom: 14px !important;
-      width: 96px !important;
-      height: 96px !important;
-      z-index: 2147483647 !important;
-      zoom: 1 !important;
-      transform: none !important;
+      position: fixed;
+      left: 14px;
+      bottom: 14px;
+      width: 96px;
+      height: 96px;
+      z-index: 2147483647;
       display: none;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
     }
 
-    #${containerId}.is-mobile-battle-active {
-      display: block !important;
+    #${containerId}.is-visible {
+      display: block;
     }
 
     #${containerId} .stick-base {
@@ -126,8 +119,8 @@ export function mountMobileControls(options?: {
       width: 100%;
       height: 100%;
       border-radius: 9999px;
-      background: rgba(20, 20, 30, 0.62);
-      border: 2px solid rgba(255, 95, 95, 0.85);
+      background: rgba(20, 20, 30, 0.65);
+      border: 2px solid rgba(255, 95, 95, 0.88);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
       box-sizing: border-box;
     }
@@ -143,7 +136,7 @@ export function mountMobileControls(options?: {
       transform: translate3d(0px, 0px, 0px);
       border-radius: 9999px;
       background: radial-gradient(circle at 35% 35%, rgba(255, 145, 145, 0.98), rgba(200, 25, 35, 0.95));
-      border: 2px solid rgba(255, 255, 255, 0.9);
+      border: 2px solid rgba(255, 255, 255, 0.92);
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
       box-sizing: border-box;
       pointer-events: none;
@@ -183,7 +176,11 @@ export function mountMobileControls(options?: {
 
     document.querySelectorAll<HTMLElement>(explicitSelector).forEach((el) => {
       if (isInsideStick(el)) return;
-      el.style.setProperty('display', hide ? 'none' : '', hide ? 'important' : '');
+      if (hide) {
+        el.style.setProperty('display', 'none', 'important');
+      } else {
+        el.style.removeProperty('display');
+      }
     });
 
     const arrowChars = ['▲', '▼', '◀', '▶', '△', '▽', '◁', '▷', '↑', '↓', '←', '→'];
@@ -195,10 +192,11 @@ export function mountMobileControls(options?: {
         const parentBox =
           el.closest<HTMLElement>('[class*="pad"], [class*="arrow"], [class*="dpad"], [id*="pad"], [id*="arrow"]') ||
           el.parentElement;
-        if (parentBox && parentBox !== document.body && parentBox.childElementCount <= 6) {
-          parentBox.style.setProperty('display', hide ? 'none' : '', hide ? 'important' : '');
+        const target = parentBox && parentBox !== document.body && parentBox.childElementCount <= 6 ? parentBox : el;
+        if (hide) {
+          target.style.setProperty('display', 'none', 'important');
         } else {
-          el.style.setProperty('display', hide ? 'none' : '', hide ? 'important' : '');
+          target.style.removeProperty('display');
         }
       }
     });
@@ -217,9 +215,17 @@ export function mountMobileControls(options?: {
 
   const syncVisibility = () => {
     const mobile = detectMobileDevice();
+    document.documentElement.classList.toggle('tougen-is-mobile', mobile);
+
     const shouldShow = mobile && battleActive;
-    rootEl?.classList.toggle('is-mobile-battle-active', shouldShow);
+    if (rootEl) {
+      rootEl.classList.toggle('is-visible', shouldShow);
+      rootEl.style.display = shouldShow ? 'block' : 'none';
+    }
+
+    // モバイルでバトル中のときだけ矢印を隠し、PCやバトル外では戻す
     hideArrowElements(shouldShow);
+
     if (!shouldShow && state.active) {
       resetStick();
     }
@@ -245,7 +251,7 @@ export function mountMobileControls(options?: {
         const box = el.parentElement && el.parentElement.textContent?.includes('怒りメーター')
           ? el.parentElement
           : el;
-        if (isMobile) {
+        if (isMobile && battleActive) {
           box.style.setProperty('margin-bottom', '112px', 'important');
         } else {
           box.style.removeProperty('margin-bottom');
@@ -254,7 +260,6 @@ export function mountMobileControls(options?: {
     });
   };
 
-  // baseEl の実寸・実位置から中心座標を算出し、ズレを防ぐ
   const handlePointerMoveClient = (clientX: number, clientY: number) => {
     const rect = baseEl.getBoundingClientRect();
     const width = rect.width || 96;
@@ -342,6 +347,7 @@ export function mountMobileControls(options?: {
       baseEl.removeEventListener('pointercancel', onPointerUpOrCancel);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      document.documentElement.classList.remove('tougen-is-mobile');
       rootEl?.remove();
     },
   };
