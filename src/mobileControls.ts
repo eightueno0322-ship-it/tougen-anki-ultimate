@@ -12,7 +12,6 @@ export interface MobileControlsHandle {
   destroy: () => void;
 }
 
-// タッチ操作が主体のモバイル端末のみ true を返す（PCのウィンドウ縮小では true にしない）
 export function detectMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -62,7 +61,6 @@ export function mountMobileControls(options?: {
       --edge-pad: 6px;
     }
 
-    /* モバイル端末かつ html.tougen-is-mobile のときだけモバイルUI調整を適用 */
     html.tougen-is-mobile [data-hud],
     html.tougen-is-mobile .hud,
     html.tougen-is-mobile .ui-panel,
@@ -98,12 +96,14 @@ export function mountMobileControls(options?: {
     }
 
     #${containerId} {
-      position: fixed;
-      left: 14px;
-      bottom: 14px;
-      width: 96px;
-      height: 96px;
-      z-index: 2147483647;
+      position: fixed !important;
+      left: 16px !important;
+      bottom: 16px !important;
+      width: 96px !important;
+      height: 96px !important;
+      z-index: 2147483647 !important;
+      zoom: 1 !important;
+      transform: none !important;
       display: none;
       touch-action: none;
       user-select: none;
@@ -111,7 +111,7 @@ export function mountMobileControls(options?: {
     }
 
     #${containerId}.is-visible {
-      display: block;
+      display: block !important;
     }
 
     #${containerId} .stick-base {
@@ -123,6 +123,7 @@ export function mountMobileControls(options?: {
       border: 2px solid rgba(255, 95, 95, 0.88);
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
       box-sizing: border-box;
+      touch-action: none;
     }
 
     #${containerId} .stick-knob {
@@ -223,7 +224,6 @@ export function mountMobileControls(options?: {
       rootEl.style.display = shouldShow ? 'block' : 'none';
     }
 
-    // モバイルでバトル中のときだけ矢印を隠し、PCやバトル外では戻す
     hideArrowElements(shouldShow);
 
     if (!shouldShow && state.active) {
@@ -260,12 +260,17 @@ export function mountMobileControls(options?: {
     });
   };
 
+  // visualViewport のオフセットも考慮してタップ座標の縦ズレを防ぐ
   const handlePointerMoveClient = (clientX: number, clientY: number) => {
     const rect = baseEl.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const offsetTop = vv ? vv.offsetTop : 0;
+    const offsetLeft = vv ? vv.offsetLeft : 0;
+
     const width = rect.width || 96;
     const height = rect.height || 96;
-    const centerX = rect.left + width / 2;
-    const centerY = rect.top + height / 2;
+    const centerX = rect.left + offsetLeft + width / 2;
+    const centerY = rect.top + offsetTop + height / 2;
     const maxRadius = Math.max(18, width * 0.34);
 
     let dx = clientX - centerX;
@@ -324,6 +329,7 @@ export function mountMobileControls(options?: {
   const onResize = () => adjustLayoutForMobile();
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
+  window.visualViewport?.addEventListener('resize', onResize);
 
   const observer = new MutationObserver(() => {
     if (detectMobileDevice() && battleActive) {
@@ -347,6 +353,7 @@ export function mountMobileControls(options?: {
       baseEl.removeEventListener('pointercancel', onPointerUpOrCancel);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
+      window.visualViewport?.removeEventListener('resize', onResize);
       document.documentElement.classList.remove('tougen-is-mobile');
       rootEl?.remove();
     },
