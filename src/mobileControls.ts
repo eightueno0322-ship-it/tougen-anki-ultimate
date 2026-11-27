@@ -18,7 +18,7 @@ export function detectMobileDevice(): boolean {
     typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches;
   const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth <= 960;
+  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 540 && window.innerWidth <= 980;
   return Boolean((coarsePointer || touchCapable) && smallViewport);
 }
 
@@ -28,11 +28,11 @@ export function computeUiScale(): number {
   const h = window.innerHeight;
   const minSide = Math.min(w, h);
 
-  if (!detectMobileDevice() && w > 960) {
+  if (!detectMobileDevice() && w > 980) {
     return Math.max(0.85, Math.min(1.1, w / 1440));
   }
-  const raw = minSide / 760;
-  return Math.max(0.38, Math.min(0.56, Number(raw.toFixed(3))));
+  const raw = minSide / 820;
+  return Math.max(0.36, Math.min(0.52, Number(raw.toFixed(3))));
 }
 
 function isInsideStick(el: Element): boolean {
@@ -61,13 +61,9 @@ export function mountMobileControls(options?: {
       --edge-pad: 6px;
     }
 
-    @media (pointer: coarse), (max-width: 960px) {
+    @media (pointer: coarse), (max-width: 980px) {
       :root {
         --edge-pad: 6px;
-      }
-
-      body > *:not(canvas):not(#${containerId}):not(#${styleId}) {
-        max-width: 100vw;
       }
 
       [data-hud],
@@ -88,8 +84,8 @@ export function mountMobileControls(options?: {
       .btn,
       .action-btn,
       .skill-btn {
-        font-size: calc(11px * var(--ui-scale) + 5px) !important;
-        padding: calc(4px * var(--ui-scale) + 1px) calc(7px * var(--ui-scale) + 2px) !important;
+        font-size: calc(10px * var(--ui-scale) + 5px) !important;
+        padding: calc(3px * var(--ui-scale) + 1px) calc(6px * var(--ui-scale) + 2px) !important;
         border-radius: 8px !important;
       }
 
@@ -99,20 +95,23 @@ export function mountMobileControls(options?: {
       [data-action-pad] {
         right: calc(var(--edge-pad) + env(safe-area-inset-right, 0px)) !important;
         bottom: calc(var(--edge-pad) + env(safe-area-inset-bottom, 0px)) !important;
-        transform: scale(calc(var(--ui-scale) * 1.15)) !important;
+        transform: scale(calc(var(--ui-scale) * 1.1)) !important;
         transform-origin: bottom right !important;
         gap: 4px !important;
       }
     }
 
+    /* スティック自体は zoom / transform の影響を受けない固定座標にする */
     #${containerId} {
-      position: fixed;
-      left: calc(var(--edge-pad) + 6px + env(safe-area-inset-left, 0px));
-      bottom: calc(var(--edge-pad) + 6px + env(safe-area-inset-bottom, 0px));
-      width: 92px;
-      height: 92px;
-      z-index: 9999;
-      display: none !important;
+      position: fixed !important;
+      left: 14px !important;
+      bottom: 14px !important;
+      width: 96px !important;
+      height: 96px !important;
+      z-index: 2147483647 !important;
+      zoom: 1 !important;
+      transform: none !important;
+      display: none;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
@@ -127,24 +126,26 @@ export function mountMobileControls(options?: {
       width: 100%;
       height: 100%;
       border-radius: 9999px;
-      background: rgba(16, 16, 24, 0.55);
-      border: 2px solid rgba(255, 85, 85, 0.72);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-      backdrop-filter: blur(4px);
+      background: rgba(20, 20, 30, 0.62);
+      border: 2px solid rgba(255, 95, 95, 0.85);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+      box-sizing: border-box;
     }
 
     #${containerId} .stick-knob {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 38px;
-      height: 38px;
-      transform: translate(-50%, -50%) translate3d(0px, 0px, 0px);
+      width: 40px;
+      height: 40px;
+      margin-left: -20px;
+      margin-top: -20px;
+      transform: translate3d(0px, 0px, 0px);
       border-radius: 9999px;
-      background: radial-gradient(circle at 35% 35%, rgba(255, 135, 135, 0.96), rgba(195, 25, 35, 0.94));
-      border: 2px solid rgba(255, 255, 255, 0.82);
-      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
-      transition: transform 0.06s linear;
+      background: radial-gradient(circle at 35% 35%, rgba(255, 145, 145, 0.98), rgba(200, 25, 35, 0.95));
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+      box-sizing: border-box;
       pointer-events: none;
     }
   `;
@@ -172,7 +173,7 @@ export function mountMobileControls(options?: {
 
   const applyKnobTransform = (smooth: boolean) => {
     knobEl.style.transition = smooth ? 'transform 0.12s ease-out' : 'none';
-    knobEl.style.transform = `translate(-50%, -50%) translate3d(${currentOffsetX.toFixed(1)}px, ${currentOffsetY.toFixed(1)}px, 0px)`;
+    knobEl.style.transform = `translate3d(${currentOffsetX.toFixed(1)}px, ${currentOffsetY.toFixed(1)}px, 0px)`;
   };
 
   const hideArrowElements = (hide: boolean) => {
@@ -245,7 +246,7 @@ export function mountMobileControls(options?: {
           ? el.parentElement
           : el;
         if (isMobile) {
-          box.style.setProperty('margin-bottom', '104px', 'important');
+          box.style.setProperty('margin-bottom', '112px', 'important');
         } else {
           box.style.removeProperty('margin-bottom');
         }
@@ -253,11 +254,14 @@ export function mountMobileControls(options?: {
     });
   };
 
+  // baseEl の実寸・実位置から中心座標を算出し、ズレを防ぐ
   const handlePointerMoveClient = (clientX: number, clientY: number) => {
     const rect = baseEl.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height / 2;
-    const maxRadius = Math.max(18, rect.width * 0.34);
+    const width = rect.width || 96;
+    const height = rect.height || 96;
+    const centerX = rect.left + width / 2;
+    const centerY = rect.top + height / 2;
+    const maxRadius = Math.max(18, width * 0.34);
 
     let dx = clientX - centerX;
     let dy = clientY - centerY;
@@ -285,7 +289,11 @@ export function mountMobileControls(options?: {
     e.preventDefault();
     e.stopPropagation();
     activePointerId = e.pointerId;
-    baseEl.setPointerCapture?.(e.pointerId);
+    try {
+      baseEl.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore if capture is unsupported
+    }
     handlePointerMoveClient(e.clientX, e.clientY);
   };
 
