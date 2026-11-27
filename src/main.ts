@@ -5,6 +5,7 @@ import type { VirtualStickState } from './mobileControls';
 let __mobileStickState: VirtualStickState = { x: 0, y: 0, active: false };
 const __mobileControls = typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
 (window as any).__tougenSetBattleActive = (active: boolean) => __mobileControls?.setBattleActive(active);
+(window as any).__tougenSyncBattleMobile = (inBattle: boolean) => __mobileControls?.setBattleActive(Boolean(inBattle));
 (window as any).__tougenMobileStick = () => __mobileStickState;
 typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
 export interface InputSnapshot {
@@ -4161,6 +4162,7 @@ function start3v3Battle(mode: "bot_3v3" | "online_3v3"): void {
   resetMatchStatsFor3v3(mode, matchRoster);
 
   homeVisible = false;
+  if (typeof window !== "undefined") { (window as any).__tougenSyncBattleMobile?.(!homeVisible && !battleEnded); }
   homeOverlay.style.display = "none";
   topHud.style.display = "flex";
   combatStatsHud.style.display = "flex";
@@ -5411,6 +5413,7 @@ function finishBattle(playerWon: boolean): void {
   if (battleEnded) return;
   resetSniperState();
   battleEnded = true;
+  if (typeof window !== "undefined") { (window as any).__tougenSyncBattleMobile?.(!homeVisible && !battleEnded); }
   finishSequenceActive = false;
   finishExplosionPending = false;
   setLetterbox(false);
