@@ -12,13 +12,13 @@ export interface MobileControlsHandle {
 }
 
 export function detectMobileDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  const coarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
-  const narrowScreen = window.innerWidth <= 960;
-  const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  return Boolean((coarsePointer || touchCapable) && narrowScreen);
+if (typeof window === 'undefined') return false;
+const coarsePointer =
+typeof window.matchMedia === 'function' &&
+window.matchMedia('(pointer: coarse)').matches;
+const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 500 && window.innerWidth <= 900;
+return Boolean((coarsePointer || touchCapable) && smallViewport);
 }
 
 export function computeUiScale(): number {
