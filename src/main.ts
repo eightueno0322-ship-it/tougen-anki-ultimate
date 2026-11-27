@@ -2236,6 +2236,7 @@ uiRoot.appendChild(homeOverlay);
 
 let saveData = loadSave();
 let homeVisible = true;
+  (window as any).__tougenSetBattleActive?.(false);
 let activePanel: "menu" | "story" | "training" | "shop" | "free" = "menu";
 let storyTabChapter: 1 | 2 = 1;
 let trainingChapterMode: 1 | 2 = 2;
@@ -3997,6 +3998,7 @@ function enterHome(): void {
   controlsHelp.style.display = "none";
   rageHud.style.display = "none";
   homeVisible = true;
+  (window as any).__tougenSetBattleActive?.(false);
   homeOverlay.style.display = "flex";
   refreshTouchVisibility();
   if (document.pointerLockElement === renderer.domElement) {
@@ -4158,6 +4160,7 @@ function start3v3Battle(mode: "bot_3v3" | "online_3v3"): void {
   resetMatchStatsFor3v3(mode, matchRoster);
 
   homeVisible = false;
+  (window as any).__tougenSetBattleActive?.(true);
   homeOverlay.style.display = "none";
   topHud.style.display = "flex";
   combatStatsHud.style.display = "flex";
@@ -4206,6 +4209,7 @@ function startBattle(cfg: BattleConfig): void {
   camPitch = 0.24;
 
   homeVisible = false;
+  (window as any).__tougenSetBattleActive?.(true);
   homeOverlay.style.display = "none";
   topHud.style.display = "flex";
   combatStatsHud.style.display = "flex";
@@ -5405,6 +5409,7 @@ function finishBattle(playerWon: boolean): void {
   if (battleEnded) return;
   resetSniperState();
   battleEnded = true;
+  (window as any).__tougenSetBattleActive?.(false);
   finishSequenceActive = false;
   finishExplosionPending = false;
   setLetterbox(false);
