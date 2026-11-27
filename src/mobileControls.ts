@@ -185,20 +185,34 @@ export function mountMobileControls(options?: {
     });
 
     const arrowChars = ['▲', '▼', '◀', '▶', '△', '▽', '◁', '▷', '↑', '↓', '←', '→'];
-    document.querySelectorAll<HTMLElement>('button, div, span').forEach((el) => {
-      if (isInsideStick(el)) return;
-      if (el.children.length > 0) return;
+    const parentSet = new Set<HTMLElement>();
+
+    document.querySelectorAll<HTMLElement>('button, div, span, a').forEach((el) => {
+      if (isInsideStick(el) || el === rootEl || el === baseEl || el === knobEl) return;
       const text = (el.textContent || '').trim();
       if (arrowChars.includes(text)) {
-        const parentBox =
-          el.closest<HTMLElement>('[class*="pad"], [class*="arrow"], [class*="dpad"], [id*="pad"], [id*="arrow"]') ||
-          el.parentElement;
-        const target = parentBox && parentBox !== document.body && parentBox.childElementCount <= 6 ? parentBox : el;
         if (hide) {
-          target.style.setProperty('display', 'none', 'important');
+          el.style.setProperty('display', 'none', 'important');
         } else {
-          target.style.removeProperty('display');
+          el.style.removeProperty('display');
         }
+        const parent = el.parentElement;
+        if (parent && parent.tagName === 'DIV' && parent !== document.body && !isInsideStick(parent)) {
+          const arrowButtonsInParent = Array.from(parent.querySelectorAll<HTMLElement>('button, div, span, a')).filter(
+            (child) => arrowChars.includes((child.textContent || '').trim())
+          );
+          if (arrowButtonsInParent.length >= 2 && parent.children.length <= 8) {
+            parentSet.add(parent);
+          }
+        }
+      }
+    });
+
+    parentSet.forEach((box) => {
+      if (hide) {
+        box.style.setProperty('display', 'none', 'important');
+      } else {
+        box.style.removeProperty('display');
       }
     });
   };
