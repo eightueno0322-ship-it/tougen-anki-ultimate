@@ -4108,6 +4108,7 @@ function voteSkipOnlineQueue(): void {
 }
 
 function start3v3Battle(mode: "bot_3v3" | "online_3v3"): void {
+  (window as any).__tougenSetBattleActive?.(true);
   clearBattleEntities();
   clearRemoteCombatants();
   currentMatchMode = mode;
@@ -4160,7 +4161,6 @@ function start3v3Battle(mode: "bot_3v3" | "online_3v3"): void {
   resetMatchStatsFor3v3(mode, matchRoster);
 
   homeVisible = false;
-  (window as any).__tougenSetBattleActive?.(true);
   homeOverlay.style.display = "none";
   topHud.style.display = "flex";
   combatStatsHud.style.display = "flex";
@@ -4177,6 +4177,7 @@ function start3v3Battle(mode: "bot_3v3" | "online_3v3"): void {
 }
 
 function startBattle(cfg: BattleConfig): void {
+  (window as any).__tougenSetBattleActive?.(true);
   currentMatchMode = "solo";
   matchRoster = [];
   clearBattleEntities();
@@ -4209,7 +4210,6 @@ function startBattle(cfg: BattleConfig): void {
   camPitch = 0.24;
 
   homeVisible = false;
-  (window as any).__tougenSetBattleActive?.(true);
   homeOverlay.style.display = "none";
   topHud.style.display = "flex";
   combatStatsHud.style.display = "flex";
@@ -4227,6 +4227,7 @@ function startBattle(cfg: BattleConfig): void {
 }
 
 function startRandomBattle(): void {
+  (window as any).__tougenSetBattleActive?.(true);
   const ids = Object.keys(CHARACTERS) as CharacterKey[];
   const candidates = ids.filter((id) => id !== selectedPlayerId);
   const enemyId = candidates[Math.floor(Math.random() * candidates.length)];
@@ -5406,10 +5407,10 @@ function updateHud(): void {
 }
 
 function finishBattle(playerWon: boolean): void {
+  (window as any).__tougenSetBattleActive?.(false);
   if (battleEnded) return;
   resetSniperState();
   battleEnded = true;
-  (window as any).__tougenSetBattleActive?.(false);
   finishSequenceActive = false;
   finishExplosionPending = false;
   setLetterbox(false);
