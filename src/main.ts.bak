@@ -1,0 +1,2712 @@
+import * as THREE from "three";
+import { HumanoidRig } from "./entities/HumanoidRig";
+
+export interface RigPose {
+  hipY: number;
+  hipRx: number;
+  spineRx: number;
+  chestRx: number;
+  chestRy: number;
+  neckRx: number;
+  headRx: number;
+  rUpperRx: number;
+  rUpperRz: number;
+  rElbowRx: number;
+  rWristRx: number;
+  lUpperRx: number;
+  lUpperRz: number;
+  lElbowRx: number;
+  lWristRx: number;
+  lThighRx: number;
+  lKneeRx: number;
+  lAnkleRx: number;
+  rThighRx: number;
+  rKneeRx: number;
+  rAnkleRx: number;
+  coatRx: number;
+}
+
+export interface InputSnapshot {
+  moveX: number;
+  moveZ: number;
+  lookDeltaX: number;
+  lookDeltaY: number;
+  jumpPressed: boolean;
+  dodgePressed: boolean;
+  sprintHeld: boolean;
+  lightAttackPressed: boolean;
+  heavyAttackPressed: boolean;
+  specialPressed: boolean;
+  awakenPressed: boolean;
+  guardHeld: boolean;
+}
+
+export type ActionState =
+  | "idle"
+  | "run"
+  | "sprint"
+  | "jump"
+  | "dodge"
+  | "light_attack"
+  | "heavy_attack"
+  | "special_attack"
+  | "guard"
+  | "hitstun"
+  | "knockdown"
+  | "awaken_anim"
+  | "finish_anim";
+
+export type CharacterId = "shiki" | "mudano" | "jin" | "homare";
+
+export interface CharacterSpec {
+  id: CharacterId;
+  name: string;
+  title: string;
+  bloodArtName: string;
+  maxHp: number;
+  moveSpeed: number;
+  attackPower: number;
+  palette: {
+    primary: number;
+    secondary: number;
+    accent: number;
+    aura: number;
+    skin: number;
+    hair: number;
+  };
+}
+
+interface SaveData {
+  km: number;
+  attackLevel: number;
+  unlockedSkills: string[];
+  skillSlots: number;
+  clearedChapters: number[];
+}
+
+interface VisualParts {
+  root: THREE.Group;
+  torso: THREE.Mesh;
+  coat: THREE.Mesh;
+  head: THREE.Mesh;
+  hair: THREE.Mesh;
+  lLeg: THREE.Mesh;
+  rLeg: THREE.Mesh;
+  lArm: THREE.Mesh;
+  rArm: THREE.Mesh;
+  blade: THREE.Mesh;
+  auraRing: THREE.Mesh;
+  hornsGroup: THREE.Group;
+  bodyMat: THREE.MeshStandardMaterial;
+  coatMat: THREE.MeshStandardMaterial;
+}
+
+interface Combatant {
+  spec: CharacterSpec;
+  isPlayer: boolean;
+  rig: HumanoidRig;
+  rigGroup: THREE.Group;
+  visual: VisualParts;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  yaw: number;
+  hp: number;
+  maxHp: number;
+  stamina: number;
+  maxStamina: number;
+  bloodGauge: number;
+  enkiGauge: number;
+  rampageGauge: number;
+  awakenedTimer: number;
+  isEnki: boolean;
+  isRampage: boolean;
+  rampageDecayTimer: number;
+  state: ActionState;
+  stateTime: number;
+  animClock: number;
+  currentPose: RigPose;
+  comboStep: number;
+  comboWindow: number;
+  firedProjectileInSwing: boolean;
+  hitFlashTimer: number;
+  invulnTimer: number;
+  aiDecisionTimer: number;
+  aiDesiredMove: THREE.Vector3;
+  aiActionCooldown: number;
+  arsenalNodes: THREE.Mesh[];
+  arsenalGroup: THREE.Group;
+  authenticArsenal?: ReturnType<typeof buildAuthenticRampageArsenal>;
+}
+
+interface Projectile {
+  mesh: THREE.Object3D;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  fromPlayer: boolean;
+  damage: number;
+  radius: number;
+  life: number;
+  isFinish: boolean;
+  isTracer: boolean;
+}
+
+interface Shockwave {
+  mesh: THREE.Mesh;
+  life: number;
+  maxLife: number;
+  maxScale: number;
+}
+
+interface BattleConfig {
+  mode: "story" | "free";
+  chapter?: number;
+  enemyId: CharacterId;
+  stageId: number;
+}
+
+const CHARACTERS: Record<CharacterId, CharacterSpec> = {
+  shiki: {
+    id: "shiki",
+    name: "一ノ瀬 四季",
+    title: "鬼の血を継ぐ少年",
+    bloodArtName: "紅蓮血刃・斬舞",
+    maxHp: 2600,
+    moveSpeed: 9.4,
+    attackPower: 145,
+    palette: {
+      primary: 0x18181b,
+      secondary: 0x991b1b,
+      accent: 0xff2a4b,
+      aura: 0xff1e42,
+      skin: 0xf4c7a8,
+      hair: 0x2563eb,
+    },
+  },
+  jin: {
+    id: "jin",
+    name: "無陀野 無人",
+    title: "冷徹なる教官",
+    bloodArtName: "黒閃血槍・断界",
+    maxHp: 2800,
+    moveSpeed: 10.0,
+    attackPower: 160,
+    palette: {
+      primary: 0x111827,
+      secondary: 0x374151,
+      accent: 0xef4444,
+      aura: 0xdc2626,
+      skin: 0xeec1a2,
+      hair: 0x0f172a,
+    },
+  },
+  homare: {
+    id: "homare",
+    name: "桃宮 ほまれ",
+    title: "桃太郎機関の精鋭",
+    bloodArtName: "桃華迅閃・百連",
+    maxHp: 2400,
+    moveSpeed: 10.8,
+    attackPower: 138,
+    palette: {
+      primary: 0x3b0764,
+      secondary: 0xdb2777,
+      accent: 0xf472b6,
+      aura: 0xe879f9,
+      skin: 0xf7d0b5,
+      hair: 0x831843,
+    },
+  },
+  mikoto: {
+    id: "mikoto",
+    name: "屏風ヶ浦 帆稀",
+    title: "剛毅なる鬼戦士",
+    bloodArtName: "業火血槌・破滅",
+    maxHp: 3200,
+    moveSpeed: 8.6,
+    attackPower: 180,
+    palette: {
+      primary: 0x1c1917,
+      secondary: 0x7c2d12,
+      accent: 0xf97316,
+      aura: 0xff5500,
+      skin: 0xe8b896,
+      hair: 0x292524,
+    },
+  },
+};
+
+const FINISH_QUOTES: Record<CharacterId, string> = {
+  shiki: "『この血の力で、すべてを断ち切る!!』",
+  jin: "『無駄な動きだ。消えろ。』",
+  homare: "『一閃で決めるわよ!!』",
+  mikoto: "『覚悟はいいか！粉砕する!!』",
+};
+
+const SHOP_SKILLS = [
+  { id: "blood_surge", name: "血気高揚", desc: "攻撃時の血蝕ゲージ獲得量 +25%", cost: 300 },
+  { id: "enki_drive", name: "閻鬼導火", desc: "Enkiゲージの蓄積速度 +30%", cost: 500 },
+  { id: "rampage_core", name: "暴走炉心", desc: "Rampageゲージ蓄積 +35% & アーセナル強化", cost: 800 },
+  { id: "crimson_edge", name: "紅蓮刃強化", desc: "強攻撃・スキルダメージ +20%", cost: 450 },
+];
+
+const SAVE_KEY = "tougen_anki_ultimate_save_v1";
+
+function loadSave(): SaveData {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        km: typeof parsed.km === "number" ? parsed.km : 1200,
+        attackLevel: typeof parsed.attackLevel === "number" ? parsed.attackLevel : 1,
+        unlockedSkills: Array.isArray(parsed.unlockedSkills) ? parsed.unlockedSkills : ["blood_surge"],
+        skillSlots: typeof parsed.skillSlots === "number" ? parsed.skillSlots : 2,
+        clearedChapters: Array.isArray(parsed.clearedChapters) ? parsed.clearedChapters : [],
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    km: 1200,
+    attackLevel: 1,
+    unlockedSkills: ["blood_surge"],
+    skillSlots: 2,
+    clearedChapters: [],
+  };
+}
+
+function persistSave(data: SaveData): void {
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// --- Three.js Scene Setup ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d101b);
+scene.fog = new THREE.FogExp2(0x0d101b, 0.0085);
+
+const camera = new THREE.PerspectiveCamera(61, window.innerWidth / window.innerHeight, 0.1, 260);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+document.body.style.margin = "0";
+document.body.style.overflow = "hidden";
+document.body.appendChild(renderer.domElement);
+
+const hemiLight = new THREE.HemisphereLight(0xffccd5, 0x1e1b4b, 1.65);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight(0xffedd5, 2.8);
+sunLight.position.set(18, 32, 16);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 2;
+sunLight.shadow.camera.far = 110;
+const dShadow = 36;
+sunLight.shadow.camera.left = -dShadow;
+sunLight.shadow.camera.right = dShadow;
+sunLight.shadow.camera.top = dShadow;
+sunLight.shadow.camera.bottom = -dShadow;
+scene.add(sunLight);
+
+const rimLight = new THREE.PointLight(0xff2a4b, 3.2, 48);
+rimLight.position.set(0, 8, 0);
+scene.add(rimLight);
+
+const arenaGroup = new THREE.Group();
+scene.add(arenaGroup);
+
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x1e2235, roughness: 0.58, metalness: 0.3 });
+const floorMesh = new THREE.Mesh(new THREE.CircleGeometry(46, 64), floorMat);
+floorMesh.rotation.x = -Math.PI / 2;
+floorMesh.receiveShadow = true;
+arenaGroup.add(floorMesh);
+
+const gridHelper = new THREE.PolarGridHelper(41, 12, 6, 64, 0xff2a4b, 0x334155);
+gridHelper.position.y = 0.02;
+arenaGroup.add(gridHelper);
+
+const outerRing = new THREE.Mesh(
+  new THREE.RingGeometry(41.5, 43.2, 64),
+  new THREE.MeshBasicMaterial({ color: 0xff2a4b, side: THREE.DoubleSide })
+);
+outerRing.rotation.x = -Math.PI / 2;
+outerRing.position.y = 0.03;
+arenaGroup.add(outerRing);
+
+const stagePropsGroup = new THREE.Group();
+arenaGroup.add(stagePropsGroup);
+
+function applyStageTheme(stageId: number): void {
+  stagePropsGroup.clear();
+  if (stageId === 1) {
+    scene.background = new THREE.Color(0x0f172a);
+    (scene.fog as THREE.FogExp2).color.setHex(0x0f172a);
+    floorMat.color.setHex(0x1e293b);
+    sunLight.color.setHex(0xfef08a);
+    sunLight.intensity = 2.6;
+    (outerRing.material as THREE.MeshBasicMaterial).color.setHex(0x38bdf8);
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.45 });
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14, 2.4), pillarMat);
+      pillar.position.set(Math.cos(ang) * 34, 7, Math.sin(ang) * 34);
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
+      stagePropsGroup.add(pillar);
+    }
+  } else if (stageId === 2) {
+    scene.background = new THREE.Color(0x111729);
+    (scene.fog as THREE.FogExp2).color.setHex(0x111729);
+    floorMat.color.setHex(0x1b2238);
+    sunLight.color.setHex(0xe2e8f0);
+    sunLight.intensity = 2.6;
+    (outerRing.material as THREE.MeshBasicMaterial).color.setHex(0xc084fc);
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.8 });
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const spire = new THREE.Mesh(new THREE.BoxGeometry(3.2, 22, 3.2), steelMat);
+      spire.position.set(Math.cos(ang) * 36, 11, Math.sin(ang) * 36);
+      spire.castShadow = true;
+      spire.receiveShadow = true;
+      stagePropsGroup.add(spire);
+    }
+    } else {
+    scene.background = new THREE.Color(0x280912);
+    (scene.fog as THREE.FogExp2).color.setHex(0x280912);
+    floorMat.color.setHex(0x240b14);
+    sunLight.color.setHex(0xff758f);
+    sunLight.intensity = 2.9;
+    (outerRing.material as THREE.MeshBasicMaterial).color.setHex(0xff0033);
+    const altarMat = new THREE.MeshStandardMaterial({ color: 0x2d0d16, roughness: 0.38, metalness: 0.6 });
+    const crimsonMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+    for (let i = 0; i < 10; i++) {
+      const ang = (i / 10) * Math.PI * 2;
+      const obelisk = new THREE.Mesh(new THREE.BoxGeometry(2.6, 18, 2.6), altarMat);
+      obelisk.position.set(Math.cos(ang) * 35, 9, Math.sin(ang) * 35);
+      obelisk.castShadow = true;
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.45, 14, 2.8), crimsonMat);
+      core.position.set(Math.cos(ang) * 35, 9, Math.sin(ang) * 35);
+      stagePropsGroup.add(obelisk, core);
+    }
+  }
+}
+
+applyStageTheme(1);
+
+// --- UI Overlay ---
+const uiRoot = document.createElement("div");
+uiRoot.style.cssText = `
+  position: fixed; inset: 0; pointer-events: none;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; color: #fff;
+`;
+document.body.appendChild(uiRoot);
+
+const topHud = document.createElement("div");
+topHud.style.cssText = `
+  position: absolute; top: 18px; left: 20px; right: 20px;
+  display: none; justify-content: space-between; gap: 24px;
+`;
+uiRoot.appendChild(topHud);
+
+function createStatusCard(title: string, alignRight = false): {
+  root: HTMLDivElement;
+  hpBar: HTMLDivElement;
+  hpText: HTMLSpanElement;
+  bloodBar: HTMLDivElement;
+  enkiBar: HTMLDivElement;
+  rampageBar: HTMLDivElement;
+  stateBadge: HTMLDivElement;
+} {
+  const root = document.createElement("div");
+  root.style.cssText = `
+    width: 360px; max-width: 44vw; background: rgba(10, 12, 22, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 10px;
+    padding: 12px 14px; backdrop-filter: blur(6px);
+    text-align: ${alignRight ? "right" : "left"};
+  `;
+  const header = document.createElement("div");
+  header.style.cssText = `display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;`;
+  const nameEl = document.createElement("strong");
+  nameEl.textContent = title;
+  nameEl.style.fontSize = "15px";
+  const hpText = document.createElement("span");
+  hpText.style.cssText = "font-size:12px; color:#fca5a5; font-variant-numeric:tabular-nums;";
+  header.append(nameEl, hpText);
+
+  const makeBar = (color: string, h = "10px") => {
+    const track = document.createElement("div");
+    track.style.cssText = `width:100%; height:${h}; background:rgba(255,255,255,0.12); border-radius:999px; overflow:hidden; margin-top:5px;`;
+    const fill = document.createElement("div");
+    fill.style.cssText = `width:100%; height:100%; background:${color}; transition:width 0.08s linear;`;
+    track.appendChild(fill);
+    return { track, fill };
+  };
+
+  const hp = makeBar("linear-gradient(90deg, #ef4444, #fb7185)", "12px");
+  const blood = makeBar("linear-gradient(90deg, #dc2626, #f97316)", "7px");
+  const enki = makeBar("linear-gradient(90deg, #ea580c, #facc15)", "7px");
+  const rampage = makeBar("linear-gradient(90deg, #be123c, #ff0040)", "7px");
+
+  const stateBadge = document.createElement("div");
+  stateBadge.style.cssText = `margin-top:6px; font-size:11px; font-weight:700; color:#fde047; letter-spacing:0.04em; min-height:16px;`;
+
+  root.append(header, hp.track, blood.track, enki.track, rampage.track, stateBadge);
+  return {
+    root,
+    hpBar: hp.fill,
+    hpText,
+    bloodBar: blood.fill,
+    enkiBar: enki.fill,
+    rampageBar: rampage.fill,
+    stateBadge,
+  };
+}
+
+const playerHud = createStatusCard("PLAYER", false);
+const enemyHud = createStatusCard("ENEMY", true);
+topHud.append(playerHud.root, enemyHud.root);
+
+const centerBanner = document.createElement("div");
+centerBanner.style.cssText = `
+  position: absolute; top: 24%; left: 50%; transform: translate(-50%, -50%);
+  text-align: center; pointer-events: none; display: none; z-index: 15;
+`;
+const cutinTitle = document.createElement("div");
+cutinTitle.style.cssText = `font-size:32px; font-weight:900; text-shadow:0 0 22px rgba(255,0,64,0.95); letter-spacing:0.08em;`;
+const cutinSub = document.createElement("div");
+cutinSub.style.cssText = `font-size:16px; color:#fde047; margin-top:6px; font-weight:700;`;
+const cutinQuote = document.createElement("div");
+cutinQuote.style.cssText = `font-size:18px; color:#fff; margin-top:8px; background:rgba(0,0,0,0.78); padding:8px 18px; border-radius:8px;`;
+centerBanner.append(cutinTitle, cutinSub, cutinQuote);
+uiRoot.appendChild(centerBanner);
+
+const calloutBox = document.createElement("div");
+calloutBox.style.cssText = `
+  position: absolute; bottom: 110px; left: 50%; transform: translateX(-50%);
+  font-size: 16px; font-weight: 700; padding: 8px 18px; border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88); border: 1px solid rgba(255,255,255,0.22);
+  display: none;
+`;
+uiRoot.appendChild(calloutBox);
+
+const returnHomeBtn = document.createElement("button");
+returnHomeBtn.textContent = "ロビーへ戻る (Esc)";
+returnHomeBtn.style.cssText = `
+  position: fixed; bottom: 16px; right: 20px; pointer-events: auto; z-index: 25;
+  padding: 9px 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.28);
+  background: rgba(15, 23, 42, 0.88); color: #fff; font-weight: 700; font-size: 13px;
+  cursor: pointer; display: none;
+`;
+returnHomeBtn.onclick = () => enterHome();
+uiRoot.appendChild(returnHomeBtn);
+
+const controlsHelp = document.createElement("div");
+controlsHelp.style.cssText = `
+  position: absolute; bottom: 16px; left: 20px; font-size: 12px;
+  background: rgba(10, 12, 22, 0.76); padding: 8px 12px; border-radius: 8px;
+  line-height: 1.5; display: none;
+`;
+controlsHelp.textContent =
+  "WASD/矢印: 移動 | Space: ジャンプ | Shift: ダッシュ | Q: 回避 | 左クリック/J: 弱攻撃 | 右クリック/K: 強攻撃 | R: 血蝕解放/変身 | E: 血蝕技 | F: ラピッド射撃 | Esc: ホーム";
+uiRoot.appendChild(controlsHelp);
+
+
+const letterboxTop = document.createElement("div");
+letterboxTop.style.cssText = `
+  position: fixed; top: 0; left: 0; right: 0; height: 0px;
+  background: #050508; z-index: 12; pointer-events: none;
+  transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+`;
+const letterboxBottom = document.createElement("div");
+letterboxBottom.style.cssText = `
+  position: fixed; bottom: 0; left: 0; right: 0; height: 0px;
+  background: #050508; z-index: 12; pointer-events: none;
+  transition: height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+`;
+const impactFlash = document.createElement("div");
+impactFlash.style.cssText = `
+  position: fixed; inset: 0; background: radial-gradient(circle, rgba(255,60,90,0.65), rgba(255,0,30,0));
+  opacity: 0; z-index: 14; pointer-events: none; transition: opacity 0.14s ease-out;
+`;
+const comboHud = document.createElement("div");
+comboHud.style.cssText = `
+  position: fixed; top: 128px; right: 24px; text-align: right;
+  font-weight: 900; pointer-events: none; display: none; z-index: 13;
+  text-shadow: 0 0 16px rgba(255, 42, 75, 0.9);
+`;
+uiRoot.append(letterboxTop, letterboxBottom, impactFlash, comboHud);
+
+interface ExplosionBurst {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+}
+const explosionBursts: ExplosionBurst[] = [];
+
+function triggerImpactFlash(strength = 0.75): void {
+  impactFlash.style.opacity = String(Math.min(0.95, Math.max(0.1, strength)));
+  setTimeout(() => {
+    impactFlash.style.opacity = "0";
+  }, 110);
+}
+
+function setLetterbox(active: boolean): void {
+  const h = active ? "68px" : "0px";
+  letterboxTop.style.height = h;
+  letterboxBottom.style.height = h;
+}
+
+function spawnFinishExplosion(origin: THREE.Vector3, auraColor: number): void {
+  triggerImpactFlash(0.9);
+  spawnShockwave(origin, 0xff1e42, 16, 0.85);
+  spawnShockwave(origin, auraColor || 0xffaa00, 11, 0.6);
+
+  // 中心の炸裂コア（一時的に膨張して消える）
+  const coreMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(1.1, 18, 18),
+    new THREE.MeshBasicMaterial({ color: 0xfff1f2, transparent: true, opacity: 0.95 })
+  );
+  coreMesh.position.set(origin.x, origin.y + 1.2, origin.z);
+  scene.add(coreMesh);
+  explosionBursts.push({
+    mesh: coreMesh,
+    vel: new THREE.Vector3(0, 1.5, 0),
+    life: 0.36,
+    maxLife: 0.36,
+  });
+
+  // 飛び散る火球・血の破片パーティクル
+  for (let i = 0; i < 22; i++) {
+    const isDebris = i % 2 === 0;
+    const geom = isDebris
+      ? new THREE.OctahedronGeometry(0.28 + Math.random() * 0.25, 0)
+      : new THREE.SphereGeometry(0.22 + Math.random() * 0.2, 10, 10);
+    const mat = new THREE.MeshBasicMaterial({
+      color: isDebris ? 0xff002b : 0xffbe0b,
+      transparent: true,
+      opacity: 1,
+    });
+    const pMesh = new THREE.Mesh(geom, mat);
+    pMesh.position.set(origin.x, origin.y + 1.1, origin.z);
+    const ang = (i / 22) * Math.PI * 2 + Math.random() * 0.35;
+    const spd = 7 + Math.random() * 14;
+    const upSpd = 4 + Math.random() * 10;
+    scene.add(pMesh);
+    explosionBursts.push({
+      mesh: pMesh,
+      vel: new THREE.Vector3(Math.cos(ang) * spd, upSpd, Math.sin(ang) * spd),
+      life: 0.55 + Math.random() * 0.35,
+      maxLife: 0.85,
+    });
+  }
+}
+
+// --- Home Screen / Shop / Story / Free Battle ---
+const homeOverlay = document.createElement("div");
+homeOverlay.style.cssText = `
+  position: fixed; inset: 0; pointer-events: auto;
+  background: radial-gradient(circle at top, rgba(153,27,27,0.35), rgba(9,11,20,0.92));
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 24px; gap: 18px; z-index: 20;
+`;
+uiRoot.appendChild(homeOverlay);
+
+let saveData = loadSave();
+let homeVisible = true;
+let activePanel: "menu" | "story" | "shop" | "free" = "menu";
+let selectedPlayerId: CharacterId = "shiki";
+
+function primaryBtnStyle(bg: string): string {
+  return `
+    padding: 10px 16px; border-radius: 8px; border: none; background: ${bg};
+    color: #fff; font-weight: 700; cursor: pointer; font-size: 14px;
+  `;
+}
+
+function renderHomeOverlay(): void {
+  homeOverlay.innerHTML = "";
+
+  const headerRow = document.createElement("div");
+  headerRow.style.cssText = "text-align:center; max-width:720px;";
+  const title = document.createElement("h1");
+  title.textContent = "TOUGEN ANKI ULTIMATE 3D";
+  title.style.cssText =
+    "margin:0; font-size:36px; font-weight:900; letter-spacing:0.1em; color:#ff4d6d; text-shadow:0 0 24px rgba(255,42,75,0.5);";
+  const kmBadge = document.createElement("div");
+  kmBadge.textContent = `所持 KM: ${saveData.km.toLocaleString()} KM  |  攻撃Lv.${saveData.attackLevel}  |  スキル枠:${saveData.skillSlots}`;
+  kmBadge.style.cssText = "margin-top:8px; font-size:14px; color:#fde047; font-weight:700;";
+  headerRow.append(title, kmBadge);
+  homeOverlay.appendChild(headerRow);
+
+  const navRow = document.createElement("div");
+  navRow.style.cssText = "display:flex; flex-wrap:wrap; gap:10px; justify-content:center;";
+  const makeNavBtn = (label: string, panel: "menu" | "story" | "shop" | "free") => {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    const active = activePanel === panel;
+    btn.style.cssText = `
+      padding: 10px 18px; border-radius: 8px; border: 1px solid ${active ? "#fb7185" : "rgba(255,255,255,0.25)"};
+      background: ${active ? "rgba(190,18,60,0.75)" : "rgba(20,24,38,0.85)"};
+      color: #fff; font-weight: 700; cursor: pointer; font-size: 14px;
+    `;
+    btn.onclick = () => {
+      activePanel = panel;
+      renderHomeOverlay();
+    };
+    return btn;
+  };
+  navRow.append(
+    makeNavBtn("メインメニュー", "menu"),
+    makeNavBtn("Story Mode", "story"),
+    makeNavBtn("KM Shop", "shop"),
+    makeNavBtn("Random VS Battle", "free")
+  );
+  homeOverlay.appendChild(navRow);
+
+  const charRow = document.createElement("div");
+  charRow.style.cssText = "display:flex; flex-wrap:wrap; gap:8px; justify-content:center;";
+  (Object.keys(CHARACTERS) as CharacterId[]).forEach((id) => {
+    const spec = CHARACTERS[id];
+    const btn = document.createElement("button");
+    const sel = selectedPlayerId === id;
+    btn.textContent = `${spec.name} (${spec.title})`;
+    btn.style.cssText = `
+      padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; font-weight: 700;
+      border: 1px solid ${sel ? "#facc15" : "rgba(255,255,255,0.2)"};
+      background: ${sel ? "rgba(234,88,12,0.55)" : "rgba(15,23,42,0.8)"};
+      color: #fff;
+    `;
+    btn.onclick = () => {
+      selectedPlayerId = id;
+      renderHomeOverlay();
+    };
+    charRow.appendChild(btn);
+  });
+  homeOverlay.appendChild(charRow);
+
+  const card = document.createElement("div");
+  card.style.cssText = `
+    width: 100%; max-width: 720px; background: rgba(15, 18, 30, 0.88);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 14px; padding: 20px;
+  `;
+
+  if (activePanel === "menu") {
+    card.innerHTML = `
+      <h2 style="margin:0 0 10px; font-size:20px; color:#fda4af;">出陣モード選択</h2>
+      <p style="margin:0 0 16px; font-size:14px; color:#cbd5e1; line-height:1.6;">
+        ストーリー進行でEnki覚醒～Rampage解放を体験するか、KMショップで強化してランダム対戦へ挑みましょう。
+      </p>
+    `;
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex; flex-wrap:wrap; gap:12px;";
+    const b1 = document.createElement("button");
+    b1.textContent = "第1章：鬼の血とEnkiの兆し";
+    b1.style.cssText = primaryBtnStyle("#e11d48");
+    b1.onclick = () => startBattle({ mode: "story", chapter: 1, enemyId: "homare", stageId: 1 });
+
+    const b2 = document.createElement("button");
+    b2.textContent = "第2章：血蝕解放とRampage暴走";
+    b2.style.cssText = primaryBtnStyle("#ea580c");
+    b2.onclick = () => startBattle({ mode: "story", chapter: 2, enemyId: "jin", stageId: 3 });
+
+    const b3 = document.createElement("button");
+    b3.textContent = "Random VS Battle（即出撃）";
+    b3.style.cssText = primaryBtnStyle("#7c3aed");
+    b3.onclick = () => startRandomBattle();
+
+    actions.append(b1, b2, b3);
+    card.appendChild(actions);
+  } else if (activePanel === "story") {
+    card.innerHTML = `<h2 style="margin:0 0 12px; font-size:20px; color:#fde047;">Story Mode</h2>`;
+    const chapters = [
+      {
+        ch: 1,
+        title: "第1章：Enki覚醒への序章",
+        desc: "桃宮ほまれとの激戦。Enkiゲージを溜めてEnki変身を体験しよう。（報酬: 600 KM）",
+        enemy: "homare" as CharacterId,
+        stage: 1,
+      },
+      {
+        ch: 2,
+        title: "第2章：血蝕解放～Rampage領域",
+        desc: "無陀野無人との決戦。Rキーの血蝕解放＋Enkiゲージ100からEnki～Rampageへと繋げ！（報酬: 1000 KM）",
+        enemy: "jin" as CharacterId,
+        stage: 3,
+      },
+    ];
+    chapters.forEach((c) => {
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid rgba(255,255,255,0.1);";
+      const cleared = saveData.clearedChapters.includes(c.ch) ? " [CLEAR]" : "";
+      row.innerHTML = `<div><strong style="font-size:15px;">${c.title}${cleared}</strong><div style="font-size:13px; color:#cbd5e1; margin-top:4px;">${c.desc}</div></div>`;
+      const goBtn = document.createElement("button");
+      goBtn.textContent = "出撃";
+      goBtn.style.cssText = primaryBtnStyle("#e11d48");
+      goBtn.onclick = () => startBattle({ mode: "story", chapter: c.ch, enemyId: c.enemy, stageId: c.stage });
+      row.appendChild(goBtn);
+      card.appendChild(row);
+    });
+  } else if (activePanel === "shop") {
+    card.innerHTML = `<h2 style="margin:0 0 12px; font-size:20px; color:#fde047;">KM Shop（強化・スキル・スロット）</h2>`;
+
+    const atkRow = document.createElement("div");
+    atkRow.style.cssText =
+      "display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.1);";
+    const atkCost = saveData.attackLevel * 250;
+    atkRow.innerHTML = `<div><strong>攻撃力強化 (Lv.${saveData.attackLevel} → Lv.${saveData.attackLevel + 1})</strong><div style="font-size:12px; color:#cbd5e1;">全攻撃の威力が上昇します</div></div>`;
+    const atkBtn = document.createElement("button");
+    atkBtn.textContent = `${atkCost} KM`;
+    atkBtn.style.cssText = primaryBtnStyle("#d97706");
+    atkBtn.onclick = () => {
+      if (saveData.km >= atkCost) {
+        saveData.km -= atkCost;
+        saveData.attackLevel += 1;
+        persistSave(saveData);
+        renderHomeOverlay();
+      }
+    };
+    atkRow.appendChild(atkBtn);
+    card.appendChild(atkRow);
+
+    const slotRow = document.createElement("div");
+    slotRow.style.cssText =
+      "display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.1);";
+    const slotCost = saveData.skillSlots * 400;
+    slotRow.innerHTML = `<div><strong>スキル枠拡張 (現在 ${saveData.skillSlots} 枠)</strong><div style="font-size:12px; color:#cbd5e1;">同時装備できるスキル枠を増やします</div></div>`;
+    const slotBtn = document.createElement("button");
+    slotBtn.textContent = saveData.skillSlots >= 4 ? "MAX" : `${slotCost} KM`;
+    slotBtn.style.cssText = primaryBtnStyle(saveData.skillSlots >= 4 ? "#475569" : "#0284c7");
+    slotBtn.onclick = () => {
+      if (saveData.skillSlots < 4 && saveData.km >= slotCost) {
+        saveData.km -= slotCost;
+        saveData.skillSlots += 1;
+        persistSave(saveData);
+        renderHomeOverlay();
+      }
+    };
+    slotRow.appendChild(slotBtn);
+    card.appendChild(slotRow);
+
+    SHOP_SKILLS.forEach((sk) => {
+      const owned = saveData.unlockedSkills.includes(sk.id);
+      const row = document.createElement("div");
+      row.style.cssText =
+        "display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.08);";
+      row.innerHTML = `<div><strong>${sk.name}</strong><div style="font-size:12px; color:#cbd5e1;">${sk.desc}</div></div>`;
+      const btn = document.createElement("button");
+      btn.textContent = owned ? "習得済み" : `${sk.cost} KM`;
+      btn.disabled = owned;
+      btn.style.cssText = primaryBtnStyle(owned ? "#475569" : "#be123c");
+      btn.onclick = () => {
+        if (!owned && saveData.km >= sk.cost) {
+          saveData.km -= sk.cost;
+          saveData.unlockedSkills.push(sk.id);
+          persistSave(saveData);
+          renderHomeOverlay();
+        }
+      };
+      row.appendChild(btn);
+      card.appendChild(row);
+    });
+  } else {
+    card.innerHTML = `
+      <h2 style="margin:0 0 10px; font-size:20px; color:#c4b5fd;">Random VS Battle</h2>
+      <p style="margin:0 0 16px; font-size:14px; color:#cbd5e1;">対戦相手とステージをランダム決定してバトルを開始します（勝利報酬: 450 KM）。</p>
+    `;
+    const btn = document.createElement("button");
+    btn.textContent = "ランダム対戦スタート";
+    btn.style.cssText = primaryBtnStyle("#7c3aed");
+    btn.onclick = () => startRandomBattle();
+    card.appendChild(btn);
+  }
+
+  homeOverlay.appendChild(card);
+}
+
+renderHomeOverlay();
+
+// --- Input Manager (Q=回避, R=血蝕解放, 左クリック=弱攻撃, 右クリック=強攻撃) ---
+const keysDown = new Set<string>();
+const justPressed = new Set<string>();
+let lookDeltaXAccum = 0;
+let lookDeltaYAccum = 0;
+
+window.addEventListener("keydown", (e) => {
+  if (!keysDown.has(e.code)) {
+    justPressed.add(e.code);
+  }
+  keysDown.add(e.code);
+
+  if (e.code === "Escape" && !homeVisible) {
+    enterHome();
+  }
+});
+
+window.addEventListener("keyup", (e) => {
+  keysDown.delete(e.code);
+});
+
+window.addEventListener("mousedown", (e) => {
+  if (homeVisible) return;
+  if (e.button === 0) {
+    justPressed.add("MouseLeft");
+  } else if (e.button === 2) {
+    justPressed.add("MouseRight");
+  }
+});
+
+renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
+
+window.addEventListener("mousemove", (e) => {
+  if (document.pointerLockElement === renderer.domElement) {
+    const dx = Math.max(-40, Math.min(40, e.movementX || 0));
+    const dy = Math.max(-30, Math.min(30, e.movementY || 0));
+    lookDeltaXAccum += dx * 0.0022;
+    lookDeltaYAccum += dy * 0.0018;
+  }
+});
+
+renderer.domElement.addEventListener("click", () => {
+  if (!homeVisible && document.pointerLockElement !== renderer.domElement) {
+    try {
+      renderer.domElement.requestPointerLock?.();
+    } catch {
+      // ignore pointer lock errors
+    }
+  }
+});
+
+function consumeInput(): InputSnapshot {
+  const forward =
+    (keysDown.has("KeyW") || keysDown.has("ArrowUp") ? 1 : 0) -
+    (keysDown.has("KeyS") || keysDown.has("ArrowDown") ? 1 : 0);
+  const right =
+    (keysDown.has("KeyD") || keysDown.has("ArrowRight") ? 1 : 0) -
+    (keysDown.has("KeyA") || keysDown.has("ArrowLeft") ? 1 : 0);
+
+  const snap: InputSnapshot = {
+    moveX: right,
+    moveZ: -forward,
+    lookDeltaX: lookDeltaXAccum,
+    lookDeltaY: lookDeltaYAccum,
+    jumpPressed: justPressed.has("Space"),
+    dodgePressed: justPressed.has("KeyQ"),
+    sprintHeld: keysDown.has("ShiftLeft") || keysDown.has("ShiftRight"),
+    lightAttackPressed: justPressed.has("MouseLeft") || justPressed.has("KeyJ") || justPressed.has("KeyZ"),
+    heavyAttackPressed: justPressed.has("MouseRight") || justPressed.has("KeyK") || justPressed.has("KeyX"),
+    specialPressed: justPressed.has("KeyE"),
+    awakenPressed: justPressed.has("KeyR"),
+    guardHeld: keysDown.has("KeyC"),
+  };
+
+  justPressed.clear();
+  lookDeltaXAccum = 0;
+  lookDeltaYAccum = 0;
+  return snap;
+}
+
+
+function extractRealRigObject(rig: HumanoidRig, spec: CharacterSpec, isPlayer: boolean): THREE.Object3D {
+  const anyRig = rig as unknown as Record<string, unknown>;
+  const priorityKeys = ["group", "root", "rig", "model", "mesh", "container", "holder", "character", "scene"];
+
+  for (const key of priorityKeys) {
+    const val = anyRig[key];
+    if (val && typeof val === "object" && "position" in val && typeof (val as THREE.Object3D).add === "function") {
+      const obj = val as THREE.Object3D;
+      obj.visible = true;
+      obj.traverse((child) => {
+        child.visible = true;
+        if ((child as THREE.Mesh).isMesh) {
+          (child as THREE.Mesh).castShadow = true;
+          (child as THREE.Mesh).receiveShadow = true;
+        }
+      });
+      return obj;
+    }
+  }
+
+  for (const val of Object.values(anyRig)) {
+    if (val && typeof val === "object" && "position" in val && typeof (val as THREE.Object3D).add === "function") {
+      const obj = val as THREE.Object3D;
+      obj.visible = true;
+      obj.traverse((child) => {
+        child.visible = true;
+        if ((child as THREE.Mesh).isMesh) {
+          (child as THREE.Mesh).castShadow = true;
+          (child as THREE.Mesh).receiveShadow = true;
+        }
+      });
+      return obj;
+    }
+  }
+
+  // 万が一 rig 側に Object3D プロパティが見つからない場合のみ最小限のマーカーを返す
+  const fallback = new THREE.Group();
+  fallback.name = isPlayer ? "player_rig_fallback" : "enemy_rig_fallback";
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.6, 0.9, 24),
+    new THREE.MeshBasicMaterial({ color: spec.palette.accent, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  fallback.add(ring);
+  return fallback;
+}
+
+// --- Articulated 3D Character Builder ---
+
+function normalizeAndInspectRig(rigGroup: THREE.Group, label: string): void {
+  rigGroup.visible = true;
+
+  // scale が 0 や異常値になっている箇所を 1 に戻す
+  if (!rigGroup.scale || !Number.isFinite(rigGroup.scale.x) || !Number.isFinite(rigGroup.scale.y) || !Number.isFinite(rigGroup.scale.z) || rigGroup.scale.x < 0.001 || rigGroup.scale.y < 0.001 || rigGroup.scale.z < 0.001) {
+    rigGroup.scale.set(1, 1, 1);
+  }
+
+  let meshCount = 0;
+  rigGroup.traverse((child) => {
+    child.visible = true;
+    if (child.scale && (child.scale.x < 0.001 || child.scale.y < 0.001 || child.scale.z < 0.001)) {
+      child.scale.set(1, 1, 1);
+    }
+    if ((child as THREE.Mesh).isMesh) {
+      meshCount++;
+      const m = child as THREE.Mesh;
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      if (m.geometry && !m.geometry.boundingBox) {
+        m.geometry.computeBoundingBox();
+      }
+      if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+        (m as THREE.SkinnedMesh).skeleton?.update?.();
+      }
+    }
+  });
+
+  rigGroup.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(rigGroup);
+  const size = new THREE.Vector3();
+  if (!box.isEmpty()) {
+    box.getSize(size);
+    const maxDim = Math.max(size.x || 0, size.y || 0, size.z || 0);
+    if (maxDim > 0.0001 && maxDim < 0.35) {
+      const s = 1.85 / maxDim;
+      rigGroup.scale.multiplyScalar(s);
+      rigGroup.updateMatrixWorld(true);
+      new THREE.Box3().setFromObject(rigGroup).getSize(size);
+    } else if (maxDim > 25) {
+      const s = 2.2 / maxDim;
+      rigGroup.scale.multiplyScalar(s);
+      rigGroup.updateMatrixWorld(true);
+      new THREE.Box3().setFromObject(rigGroup).getSize(size);
+    }
+  }
+
+  const fmt = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n.toFixed(2) : "0.00");
+  console.log("[RigCheckFixed]", label, {
+    name: rigGroup.name || "(unnamed)",
+    children: rigGroup.children ? rigGroup.children.length : 0,
+    meshCount,
+    sizeX: fmt(size.x),
+    sizeY: fmt(size.y),
+    sizeZ: fmt(size.z),
+    scaleY: fmt(rigGroup.scale && rigGroup.scale.y),
+  });
+}
+
+function buildArticulatedVisuals(spec: CharacterSpec, isPlayer: boolean, rig?: HumanoidRig): VisualParts {
+  const anyRig = (rig || {}) as unknown as Record<string, unknown>;
+  const rigRoot = (anyRig.root instanceof THREE.Object3D ? anyRig.root : new THREE.Group()) as THREE.Group;
+  rigRoot.name = isPlayer ? "player_humanoid_root" : "enemy_humanoid_root";
+  rigRoot.visible = true;
+  rigRoot.traverse((obj) => {
+    obj.visible = true;
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+    }
+  });
+
+  const dummyGeom = new THREE.BoxGeometry(0.001, 0.001, 0.001);
+  const dummyMat = new THREE.MeshBasicMaterial({ visible: false });
+  const dummyMesh = () => {
+    const m = new THREE.Mesh(dummyGeom, dummyMat);
+    m.visible = false;
+    return m;
+  };
+
+  const hornsGroup = (anyRig.oniHorns instanceof THREE.Group ? anyRig.oniHorns : new THREE.Group());
+  const auraRing = (anyRig.auraRing instanceof THREE.Mesh ? anyRig.auraRing : dummyMesh());
+  const blade = (anyRig.slashArc instanceof THREE.Mesh ? anyRig.slashArc : dummyMesh());
+
+  const bodyMat =
+    (anyRig.baseJacketMat instanceof THREE.MeshStandardMaterial
+      ? anyRig.baseJacketMat
+      : new THREE.MeshStandardMaterial({ color: spec.palette.primary, roughness: 0.4, metalness: 0.3 }));
+  const coatMat =
+    (anyRig.baseHairMat instanceof THREE.MeshStandardMaterial
+      ? anyRig.baseHairMat
+      : new THREE.MeshStandardMaterial({ color: spec.palette.secondary, emissive: spec.palette.accent, emissiveIntensity: 0.4 }));
+
+  return {
+    root: rigRoot,
+    torso: dummyMesh(),
+    coat: dummyMesh(),
+    head: dummyMesh(),
+    hair: dummyMesh(),
+    lLeg: dummyMesh(),
+    rLeg: dummyMesh(),
+    lArm: dummyMesh(),
+    rArm: dummyMesh(),
+    blade,
+    auraRing,
+    hornsGroup,
+    bodyMat,
+    coatMat,
+  };
+}
+
+function createNeutralPose(): RigPose {
+  return {
+    hipY: 0.92,
+    hipRx: 0.02,
+    spineRx: 0.03,
+    chestRx: 0.04,
+    chestRy: 0,
+    neckRx: -0.02,
+    headRx: 0.02,
+    rUpperRx: -0.08,
+    rUpperRz: 0.14,
+    rElbowRx: -0.35,
+    rWristRx: 0.05,
+    lUpperRx: -0.08,
+    lUpperRz: -0.14,
+    lElbowRx: -0.35,
+    lWristRx: 0.05,
+    lThighRx: -0.04,
+    lKneeRx: 0.08,
+    lAnkleRx: -0.04,
+    rThighRx: 0.04,
+    rKneeRx: 0.08,
+    rAnkleRx: -0.04,
+    coatRx: -0.08,
+  };
+}
+
+function lerpPose(current: RigPose, target: RigPose, alpha: number): void {
+  const t = Math.max(0, Math.min(1, alpha));
+  (Object.keys(target) as (keyof RigPose)[]).forEach((k) => {
+    current[k] = current[k] + (target[k] - current[k]) * t;
+  });
+}
+
+function computeArticulatedPose(c: Combatant): RigPose {
+  const p = createNeutralPose();
+  const t = c.animClock;
+
+  if (c.state === "run" || c.state === "sprint") {
+    const isSprint = c.state === "sprint" || c.isRampage;
+    const freq = isSprint ? 15.5 : 11.2;
+    const phase = t * freq;
+    const sw = Math.sin(phase);
+    const cosSw = Math.cos(phase);
+
+    p.hipY = 0.92 - Math.abs(cosSw) * (isSprint ? 0.11 : 0.065);
+    p.spineRx = isSprint ? 0.26 : 0.15;
+    p.chestRy = -sw * (isSprint ? 0.28 : 0.18);
+    p.lThighRx = sw * (isSprint ? 0.95 : 0.72);
+    p.lKneeRx = Math.max(0.08, -cosSw * 1.05);
+    p.rThighRx = -sw * (isSprint ? 0.95 : 0.72);
+    p.rKneeRx = Math.max(0.08, cosSw * 1.05);
+    p.lUpperRx = -sw * 0.75;
+    p.lElbowRx = -0.65;
+    p.rUpperRx = sw * 0.75;
+    p.rElbowRx = -0.65;
+    p.coatRx = -0.45;
+    return p;
+  }
+
+  if (
+    c.state === "light_attack" ||
+    c.state === "heavy_attack" ||
+    c.state === "special_attack" ||
+    c.state === "finish_anim"
+  ) {
+    const swing = Math.sin(Math.min(1, c.stateTime / 0.35) * Math.PI);
+    p.chestRy = swing * 0.85;
+    p.spineRx = swing * 0.32;
+    p.rUpperRx = -0.8 + swing * 1.6;
+    p.rElbowRx = -0.9 + swing * 0.75;
+    p.lKneeRx = 0.4 * swing;
+    p.rKneeRx = 0.35 * swing;
+    p.coatRx = -0.4 * swing;
+    return p;
+  }
+
+  if (c.state === "dodge") {
+    const tuck = Math.sin(Math.min(1, c.stateTime / 0.32) * Math.PI);
+    p.hipY = 0.92 - tuck * 0.22;
+    p.spineRx = tuck * 0.5;
+    p.lKneeRx = 0.9 * tuck;
+    p.rKneeRx = 0.9 * tuck;
+    return p;
+  }
+
+  const breath = Math.sin(t * 2.8);
+  p.hipY = 0.92 + breath * 0.018;
+  p.rElbowRx = -0.38 - breath * 0.05;
+  p.lElbowRx = -0.38 - breath * 0.05;
+  return p;
+}
+
+// --- Combat State ---
+let currentBattleConfig: BattleConfig | null = null;
+let player: Combatant | null = null;
+let enemy: Combatant | null = null;
+let projectiles: Projectile[] = [];
+let shockwaves: Shockwave[] = [];
+let battleEnded = false;
+let finishSequenceActive = false;
+let finishExplosionPending = false;
+let finishElapsedTimer = 0;
+let finishSecondBurstDone = false;
+let endTransitionTimer = 0;
+let cutinTimer = 0;
+let calloutTimer = 0;
+let shakeIntensity = 0;
+let camRollAngle = 0;
+let motionCamPhase = 0;
+let hitstopTimer = 0;
+let battleComboCount = 0;
+let comboDecayTimer = 0;
+let finishBonusEarned = false;
+let camYaw = Math.PI;
+let camPitch = 0.24;
+
+function showCutin(title: string, sub: string, quote: string, duration = 1.6): void {
+  cutinTitle.textContent = title;
+  cutinSub.textContent = sub;
+  cutinQuote.textContent = quote;
+  cutinTimer = duration;
+  centerBanner.style.display = "block";
+}
+
+function hideCutin(): void {
+  cutinTimer = 0;
+  centerBanner.style.display = "none";
+}
+
+function showCallout(text: string, color = "#fde047", duration = 1.6): void {
+  calloutBox.textContent = text;
+  calloutBox.style.color = color;
+  calloutTimer = duration;
+  calloutBox.style.display = "block";
+}
+
+
+function buildAuthenticRampageArsenal(auraColor: number): {
+  group: THREE.Group;
+  weapons: THREE.Group[];
+  tendrils: THREE.Mesh[];
+} {
+  const group = new THREE.Group();
+  group.name = "authentic_rampage_arsenal";
+  group.visible = false;
+
+  const gunMetal = new THREE.MeshStandardMaterial({
+    color: 0x1c212b,
+    roughness: 0.32,
+    metalness: 0.85,
+  });
+  const darkSteel = new THREE.MeshStandardMaterial({
+    color: 0x111318,
+    roughness: 0.42,
+    metalness: 0.78,
+  });
+  const bloodTendrilMat = new THREE.MeshStandardMaterial({
+    color: 0x090508,
+    emissive: 0x880818,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+    metalness: 0.2,
+  });
+  const accentGlowMat = new THREE.MeshBasicMaterial({ color: auraColor || 0xff1e42 });
+
+  const weapons: THREE.Group[] = [];
+  const tendrils: THREE.Mesh[] = [];
+
+  // 1) 巨大なミサイル（背後に斜めへ突き出す主役）
+  const missile = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 3.6, 16), gunMetal);
+  body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.0, 16), darkSteel);
+  nose.rotation.x = Math.PI / 2;
+  nose.position.z = 2.3;
+  const fin1 = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 0.9), darkSteel);
+  fin1.position.z = -1.45;
+  const fin2 = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.06, 0.9), darkSteel);
+  fin2.position.z = -1.45;
+  missile.add(body, nose, fin1, fin2);
+  missile.position.set(-0.6, 2.55, -1.5);
+  missile.rotation.set(-0.48, 0.35, -0.52);
+  group.add(missile);
+  weapons.push(missile);
+
+  // 2) 多銃身ガトリング砲（6連バレル）
+  const gatling = new THREE.Group();
+  const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 1.2, 14), darkSteel);
+  housing.rotation.x = Math.PI / 2;
+  gatling.add(housing);
+  for (let b = 0; b < 6; b++) {
+    const ba = (b / 6) * Math.PI * 2;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.75, 8), gunMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(Math.cos(ba) * 0.2, Math.sin(ba) * 0.2, 1.25);
+    gatling.add(barrel);
+  }
+  const muzzleRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 8, 16), accentGlowMat);
+  muzzleRing.position.z = 2.05;
+  gatling.add(muzzleRing);
+  gatling.position.set(1.55, 1.05, 0.9);
+  gatling.rotation.set(0.08, -0.35, 0.2);
+  group.add(gatling);
+  weapons.push(gatling);
+
+  // 3) アサルトライフル
+  const rifle = new THREE.Group();
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, 1.35), darkSteel);
+  const rBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 8), gunMetal);
+  rBarrel.rotation.x = Math.PI / 2;
+  rBarrel.position.z = 1.05;
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.36, 0.2), darkSteel);
+  mag.position.set(0, -0.24, 0.25);
+  mag.rotation.x = 0.25;
+  rifle.add(receiver, rBarrel, mag);
+  rifle.position.set(2.15, 2.35, -0.35);
+  rifle.rotation.set(-0.22, -0.55, 0.32);
+  group.add(rifle);
+  weapons.push(rifle);
+
+  // 4) ショットガン
+  const shotgun = new THREE.Group();
+  const sBody = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 1.15), darkSteel);
+  const sBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 1.0, 8), gunMetal);
+  sBarrel.rotation.x = Math.PI / 2;
+  sBarrel.position.set(0, 0.04, 0.95);
+  const pump = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.42), gunMetal);
+  pump.position.set(0, -0.05, 0.78);
+  shotgun.add(sBody, sBarrel, pump);
+  shotgun.position.set(1.65, 1.85, 0.55);
+  shotgun.rotation.set(-0.1, -0.45, -0.24);
+  group.add(shotgun);
+  weapons.push(shotgun);
+
+  // 5) リボルバー
+  const revolver = new THREE.Group();
+  const revFrame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.18, 0.55), gunMetal);
+  const revCylinder = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.2, 10), darkSteel);
+  revCylinder.rotation.x = Math.PI / 2;
+  revCylinder.position.set(0, 0.02, 0.12);
+  const revBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.52, 8), gunMetal);
+  revBarrel.rotation.x = Math.PI / 2;
+  revBarrel.position.set(0, 0.04, 0.48);
+  revolver.add(revFrame, revCylinder, revBarrel);
+  revolver.position.set(-1.75, 2.25, 0.65);
+  revolver.rotation.set(-0.18, 0.45, 0.35);
+  group.add(revolver);
+  weapons.push(revolver);
+
+  // 6) ロケットランチャー（RPG）
+  const rpg = new THREE.Group();
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.85, 12), gunMetal);
+  tube.rotation.x = Math.PI / 2;
+  const warhead = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 12), darkSteel);
+  warhead.rotation.x = Math.PI / 2;
+  warhead.position.z = 1.15;
+  rpg.add(tube, warhead);
+  rpg.position.set(-2.2, 1.65, -0.45);
+  rpg.rotation.set(-0.25, 0.55, -0.3);
+  group.add(rpg);
+  weapons.push(rpg);
+
+  // 7) 黒い血の触手・棘エフェクト（武器と本体を繋ぐ）
+  for (let i = 0; i < 10; i++) {
+    const tendril = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 1.65, 7),
+      bloodTendrilMat
+    );
+    const ang = (i / 10) * Math.PI * 2;
+    tendril.position.set(Math.cos(ang) * 1.15, 1.45 + Math.sin(i * 1.7) * 0.65, Math.sin(ang) * 1.15);
+    tendril.rotation.set(Math.sin(ang) * 0.8, ang, Math.cos(ang) * 0.8);
+    group.add(tendril);
+    tendrils.push(tendril);
+  }
+
+  group.traverse((o) => {
+    o.visible = true;
+    if ((o as THREE.Mesh).isMesh) {
+      (o as THREE.Mesh).castShadow = true;
+      (o as THREE.Mesh).frustumCulled = false;
+    }
+  });
+
+  return { group, weapons, tendrils };
+}
+
+function createCombatant(spec: CharacterSpec, isPlayer: boolean, startPos: THREE.Vector3, yaw: number): Combatant {
+  const paletteObj = {
+    ...spec.palette,
+    jacket: (spec.palette as Record<string, number>).jacket ?? spec.palette.primary,
+    pants: (spec.palette as Record<string, number>).pants ?? spec.palette.secondary,
+    weapon: (spec.palette as Record<string, number>).weapon ?? spec.palette.accent,
+    skin: spec.palette.skin,
+    hair: spec.palette.hair,
+    accent: spec.palette.accent,
+    aura: spec.palette.aura,
+  };
+  const rigArg = {
+    ...spec,
+    scale: (spec as { scale?: number }).scale ?? 1,
+    ...paletteObj,
+    palette: paletteObj,
+  };
+  const rig = new HumanoidRig(rigArg as unknown as never);
+  const visual = buildArticulatedVisuals(spec, isPlayer, rig);
+  const rigGroup = visual.root;
+  rigGroup.position.copy(startPos);
+  rigGroup.rotation.y = yaw;
+  rigGroup.visible = true;
+  normalizeAndInspectRig(rigGroup, isPlayer ? "PLAYER" : "ENEMY");
+  scene.add(rigGroup);
+
+  const arsenalGroup = new THREE.Group();
+  rigGroup.add(arsenalGroup);
+  arsenalGroup.visible = false;
+  const authenticArsenal = buildAuthenticRampageArsenal(spec.palette.aura);
+  rigGroup.add(authenticArsenal.group);
+
+  const arsenalNodes: THREE.Mesh[] = [];
+  const nodeMat = new THREE.MeshStandardMaterial({
+    color: 0x1c060b,
+    emissive: 0xff0033,
+    emissiveIntensity: 0.9,
+    metalness: 0.85,
+    roughness: 0.22,
+  });
+  for (let i = 0; i < 6; i++) {
+    const geom =
+      i % 3 === 0
+        ? new THREE.CylinderGeometry(0.12, 0.15, 1.2, 8)
+        : i % 3 === 1
+        ? new THREE.BoxGeometry(0.15, 0.17, 1.3)
+        : new THREE.BoxGeometry(0.25, 0.25, 0.9);
+    const node = new THREE.Mesh(geom, nodeMat);
+    if (i % 3 === 0) node.rotation.x = Math.PI / 2;
+    arsenalGroup.add(node);
+    arsenalNodes.push(node);
+  }
+
+  const maxHp = Math.round(spec.maxHp * 1.35);
+
+  return {
+    spec,
+    isPlayer,
+    rig,
+    rigGroup,
+    visual,
+    pos: startPos.clone(),
+    vel: new THREE.Vector3(),
+    yaw,
+    hp: maxHp,
+    maxHp,
+    stamina: 100,
+    maxStamina: 100,
+    bloodGauge: isPlayer && currentBattleConfig?.chapter === 2 ? 100 : 0,
+    enkiGauge: isPlayer && currentBattleConfig?.chapter === 2 ? 100 : 0,
+    rampageGauge: 0,
+    awakenedTimer: 0,
+    isEnki: false,
+    isRampage: false,
+    rampageDecayTimer: 0,
+    state: "idle",
+    stateTime: 0,
+    animClock: 0,
+    currentPose: createNeutralPose(),
+    comboStep: 0,
+    comboWindow: 0,
+    firedProjectileInSwing: false,
+    hitFlashTimer: 0,
+    invulnTimer: 0,
+    aiDecisionTimer: 0.3,
+    aiDesiredMove: new THREE.Vector3(),
+    aiActionCooldown: 0.75,
+    arsenalNodes,
+    arsenalGroup,
+    authenticArsenal,
+  };
+}
+
+function clearBattleEntities(): void {
+  if (player) {
+    scene.remove(player.rigGroup);
+    player = null;
+  }
+  if (enemy) {
+    scene.remove(enemy.rigGroup);
+    enemy = null;
+  }
+  projectiles.forEach((p) => scene.remove(p.mesh));
+  projectiles = [];
+  shockwaves.forEach((s) => scene.remove(s.mesh));
+  shockwaves = [];
+}
+
+function enterHome(): void {
+  clearBattleEntities();
+  battleEnded = false;
+  finishSequenceActive = false;
+  finishExplosionPending = false;
+  finishElapsedTimer = 0;
+  finishSecondBurstDone = false;
+  setLetterbox(false);
+  hitstopTimer = 0;
+  battleComboCount = 0;
+  comboDecayTimer = 0;
+  finishBonusEarned = false;
+  comboHud.style.display = "none";
+  setLetterbox(false);
+  endTransitionTimer = 0;
+  hideCutin();
+  calloutBox.style.display = "none";
+  topHud.style.display = "none";
+  controlsHelp.style.display = "none";
+  returnHomeBtn.style.display = "none";
+  homeVisible = true;
+  homeOverlay.style.display = "flex";
+  if (document.pointerLockElement === renderer.domElement) {
+    try {
+      document.exitPointerLock?.();
+    } catch {
+      // ignore
+    }
+  }
+  renderHomeOverlay();
+}
+
+function startBattle(cfg: BattleConfig): void {
+  clearBattleEntities();
+  currentBattleConfig = cfg;
+  applyStageTheme(cfg.stageId);
+  battleEnded = false;
+  finishSequenceActive = false;
+  finishExplosionPending = false;
+  finishElapsedTimer = 0;
+  finishSecondBurstDone = false;
+  setLetterbox(false);
+  hitstopTimer = 0;
+  battleComboCount = 0;
+  comboDecayTimer = 0;
+  finishBonusEarned = false;
+  comboHud.style.display = "none";
+  setLetterbox(false);
+  endTransitionTimer = 0;
+  hideCutin();
+
+  player = createCombatant(CHARACTERS[selectedPlayerId], true, new THREE.Vector3(0, 0, -8), 0);
+  enemy = createCombatant(CHARACTERS[cfg.enemyId], false, new THREE.Vector3(0, 0, 8), Math.PI);
+
+  camYaw = 0;
+  camPitch = 0.26;
+
+  homeVisible = false;
+  homeOverlay.style.display = "none";
+  topHud.style.display = "flex";
+  controlsHelp.style.display = "block";
+  returnHomeBtn.style.display = "block";
+
+  if (cfg.mode === "story" && cfg.chapter === 2) {
+    showCallout("第2章：R/Eキーで血蝕解放 → Enki覚醒 → Rampage暴走へ繋げ！", "#ff4d6d", 3.2);
+  } else {
+    showCallout("BATTLE START!", "#fde047", 1.5);
+  }
+}
+
+function startRandomBattle(): void {
+  const ids = Object.keys(CHARACTERS) as CharacterId[];
+  const candidates = ids.filter((id) => id !== selectedPlayerId);
+  const enemyId = candidates[Math.floor(Math.random() * candidates.length)];
+  const stageId = 1 + Math.floor(Math.random() * 3);
+  startBattle({ mode: "free", enemyId, stageId });
+}
+
+function setState(c: Combatant, next: ActionState): void {
+  c.state = next;
+  c.stateTime = 0;
+  c.firedProjectileInSwing = false;
+}
+
+function spawnShockwave(origin: THREE.Vector3, color: number, maxScale: number, duration: number): void {
+  const geom = new THREE.RingGeometry(0.35, 0.85, 36);
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(origin.x, 0.08, origin.z);
+  scene.add(mesh);
+  shockwaves.push({ mesh, life: duration, maxLife: duration, maxScale });
+}
+
+function spawnProjectile(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  color: number,
+  fromPlayer: boolean,
+  damage: number,
+  isFinish: boolean,
+  yOffset = 1.25,
+  isTracer = false
+): void {
+  const normDir = dir.clone().setY(0);
+  if (normDir.lengthSq() < 0.0001) normDir.set(0, 0, 1);
+  normDir.normalize();
+
+  let mesh: THREE.Object3D;
+  let speed: number;
+  let radius: number;
+  let life: number;
+
+  if (isFinish) {
+    mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(1.35, 20, 20),
+      new THREE.MeshBasicMaterial({ color: 0xff1e42 })
+    );
+    speed = 36;
+    radius = 2.6;
+    life = 2.2;
+  } else if (isTracer) {
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.036, 0.036, 2.4, 8),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    beam.rotation.x = Math.PI / 2;
+    const holder = new THREE.Group();
+    holder.add(beam);
+    holder.lookAt(origin.x + normDir.x * 10, yOffset, origin.z + normDir.z * 10);
+    mesh = holder;
+    speed = 60;
+    radius = 0.72;
+    life = 1.1;
+  } else {
+    mesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.46, 12, 12),
+      new THREE.MeshBasicMaterial({ color })
+    );
+    speed = 27;
+    radius = 1.35;
+    life = 1.7;
+  }
+
+  mesh.position.set(origin.x + normDir.x * 1.9, yOffset, origin.z + normDir.z * 1.9);
+  scene.add(mesh);
+  projectiles.push({
+    mesh,
+    pos: mesh.position.clone(),
+    vel: normDir.multiplyScalar(speed),
+    fromPlayer,
+    damage,
+    radius,
+    life,
+    isFinish,
+    isTracer,
+  });
+}
+
+function getAttackMultiplier(c: Combatant): number {
+  let mult = 1.75;
+  if (c.isPlayer) {
+    mult += (saveData.attackLevel - 1) * 0.16;
+    if (saveData.unlockedSkills.includes("crimson_edge")) mult += 0.25;
+  }
+  if (c.isRampage) mult *= 2.0;
+  else if (c.isEnki) mult *= 1.45;
+  else if (c.awakenedTimer > 0) mult *= 1.25;
+  return mult;
+}
+
+function finishBattle(playerWon: boolean): void {
+  const finisher = playerWon ? player : enemy;
+  const victim = playerWon ? enemy : player;
+  if (!finishSequenceActive && finisher && victim && isSpecialFinishAttack(finisher, false)) {
+    startFinishSequence(finisher, victim);
+    return;
+  }
+  if (battleEnded) return;
+  battleEnded = true;
+  finishSequenceActive = false;
+  finishExplosionPending = false;
+  finishElapsedTimer = 0;
+  finishSecondBurstDone = false;
+  setLetterbox(false);
+  hitstopTimer = 0;
+  battleComboCount = 0;
+  comboDecayTimer = 0;
+  finishBonusEarned = false;
+  comboHud.style.display = "none";
+  setLetterbox(false);
+
+  if (playerWon) {
+    let reward = 450;
+    if (currentBattleConfig?.mode === "story" && currentBattleConfig.chapter) {
+      const ch = currentBattleConfig.chapter;
+      reward = ch === 2 ? 1000 : 600;
+      if (!saveData.clearedChapters.includes(ch)) {
+        saveData.clearedChapters.push(ch);
+      }
+    }
+    if (finishBonusEarned) {
+      reward += 200;
+    }
+    saveData.km += reward;
+    persistSave(saveData);
+    showCutin("VICTORY!!", `獲得報酬: +${reward} KM`, "『決着をつけた!!』", 2.1);
+  } else {
+    showCutin("DEFEAT...", "再挑戦して力を高めよう", "『ここで倒れるわけにはいかない』", 2.1);
+  }
+
+  endTransitionTimer = 2.0;
+}
+
+function applyDamage(attacker: Combatant, defender: Combatant, rawDamage: number, allowFinish = true): void {
+  if (battleEnded || defender.invulnTimer > 0) return;
+
+  const isGuarding = defender.state === "guard" && !defender.isRampage;
+  const finalDmg = Math.max(1, Math.round(rawDamage * getAttackMultiplier(attacker) * (isGuarding ? 0.25 : 1)));
+
+  defender.hp = Math.max(0, defender.hp - finalDmg);
+  defender.hitFlashTimer = 0.14;
+  shakeIntensity = Math.max(shakeIntensity, attacker.isPlayer ? 0.34 : 0.2);
+  if (attacker.isPlayer) {
+    battleComboCount += 1;
+    comboDecayTimer = 2.6;
+    hitstopTimer = 0.035;
+    comboHud.style.display = "block";
+    comboHud.innerHTML = `<div style="font-size:28px;color:#ff4d6d;">${battleComboCount} HIT</div><div style="font-size:12px;color:#fde047;">COMBO CHAIN</div>`;
+  }
+
+  if (!isGuarding && defender.hp > 0) {
+    setState(defender, "hitstun");
+    const push = new THREE.Vector3().subVectors(defender.pos, attacker.pos).setY(0);
+    if (push.lengthSq() > 0.001) {
+      defender.vel.addScaledVector(push.normalize(), 6.5);
+    }
+  }
+
+  const bloodGain = attacker.isPlayer && saveData.unlockedSkills.includes("blood_surge") ? 22 : 16;
+  attacker.bloodGauge = Math.min(100, attacker.bloodGauge + bloodGain);
+
+  if (attacker.isPlayer) {
+    const enkiGain = saveData.unlockedSkills.includes("enki_drive") ? 24 : 18;
+    attacker.enkiGauge = Math.min(100, attacker.enkiGauge + enkiGain);
+    if (attacker.isEnki || attacker.awakenedTimer > 0) {
+      const rampGain = saveData.unlockedSkills.includes("rampage_core") ? 28 : 22;
+      attacker.rampageGauge = Math.min(100, attacker.rampageGauge + rampGain);
+    }
+  }
+
+  if (defender.hp <= 0) {
+    if (allowFinish && !finishSequenceActive) {
+      startFinishSequence(attacker, defender);
+    } else if (!finishSequenceActive) {
+      finishBattle(attacker.isPlayer);
+    }
+  }
+}
+
+
+function isSpecialFinishAttack(attacker: Combatant | undefined, isFinishProj?: boolean): boolean {
+  if (!attacker) return false;
+  if (isFinishProj) return true;
+  if (attacker.isRampage || attacker.isEnki || (attacker.awakenedTimer && attacker.awakenedTimer > 0)) return true;
+  const st = String(attacker.state || "");
+  if (st.includes("blood") || st.includes("art") || st.includes("enki") || st.includes("rampage") || st.includes("finish") || st.includes("special")) {
+    return true;
+  }
+  const anyAtt = attacker as unknown as Record<string, unknown>;
+  if (anyAtt.isBloodReleased || anyAtt.bloodRelease || anyAtt.bloodArtActive || anyAtt.enkiActive || anyAtt.rampageActive) {
+    return true;
+  }
+  const specObj = (attacker.spec || {}) as unknown as Record<string, unknown>;
+  if (specObj.isBloodReleased || specObj.bloodReleaseActive || specObj.bloodArtActive) {
+    return true;
+  }
+  return false;
+}
+
+
+interface FinishFxItem {
+  mesh: THREE.Object3D;
+  vel: THREE.Vector3;
+  rotVel: THREE.Vector3;
+  life: number;
+  maxLife: number;
+  kind: "core" | "spark" | "pillar" | "tendril" | "ring";
+}
+const finishFxList: FinishFxItem[] = [];
+
+function spawnHyperExplosionWave(origin: THREE.Vector3, auraColor: number, waveIndex: number): void {
+  const mainCol = waveIndex % 2 === 0 ? 0xff1e42 : (auraColor || 0xff5500);
+  const subCol = waveIndex % 2 === 0 ? 0xffbe0b : 0xff0033;
+
+  // 多重衝撃波リング
+  for (let r = 0; r < 3; r++) {
+    spawnShockwave(
+      new THREE.Vector3(origin.x, origin.y + 0.3 + r * 0.45, origin.z),
+      r === 0 ? 0xffffff : (r === 1 ? mainCol : subCol),
+      15 + r * 7 + waveIndex * 4,
+      0.95 + r * 0.2
+    );
+  }
+
+  // 天を突く紅蓮・血のビーム光柱
+  const pillarGeom = new THREE.CylinderGeometry(0.45 + waveIndex * 0.2, 1.35 + waveIndex * 0.35, 18, 16, 1, true);
+  const pillarMat = new THREE.MeshBasicMaterial({
+    color: mainCol,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+  });
+  const pillar = new THREE.Mesh(pillarGeom, pillarMat);
+  pillar.position.set(origin.x, origin.y + 8.5, origin.z);
+  scene.add(pillar);
+  finishFxList.push({
+    mesh: pillar,
+    vel: new THREE.Vector3(0, 1.2, 0),
+    rotVel: new THREE.Vector3(0, 6.5, 0),
+    life: 0.85,
+    maxLife: 0.85,
+    kind: "pillar",
+  });
+
+  // 超高輝度炸裂コア（膨張しながら弾ける）
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(1.35, 22, 22),
+    new THREE.MeshBasicMaterial({ color: 0xfff5f5, transparent: true, opacity: 0.98 })
+  );
+  core.position.set(origin.x, origin.y + 1.3, origin.z);
+  scene.add(core);
+  finishFxList.push({
+    mesh: core,
+    vel: new THREE.Vector3(0, 0.8, 0),
+    rotVel: new THREE.Vector3(2, 2, 2),
+    life: 0.55,
+    maxLife: 0.55,
+    kind: "core",
+  });
+
+  // 放射状に飛び散る黒い血の触手スパイク（14本）
+  const tendrilMat = new THREE.MeshStandardMaterial({
+    color: 0x090407,
+    emissive: 0x990018,
+    emissiveIntensity: 0.85,
+    roughness: 0.25,
+    metalness: 0.3,
+  });
+  for (let t = 0; t < 14; t++) {
+    const phi = Math.acos(1 - (2 * (t + 0.5)) / 14);
+    const theta = Math.PI * (1 + Math.sqrt(5)) * t;
+    const dir = new THREE.Vector3(
+      Math.sin(phi) * Math.cos(theta),
+      Math.abs(Math.cos(phi)) * 0.85 + 0.25,
+      Math.sin(phi) * Math.sin(theta)
+    ).normalize();
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.24, 2.2, 7), tendrilMat);
+    spike.position.set(origin.x, origin.y + 1.2, origin.z);
+    spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    scene.add(spike);
+    finishFxList.push({
+      mesh: spike,
+      vel: dir.clone().multiplyScalar(11 + Math.random() * 9),
+      rotVel: new THREE.Vector3(Math.random() * 6, Math.random() * 6, Math.random() * 6),
+      life: 0.95 + Math.random() * 0.35,
+      maxLife: 1.3,
+      kind: "tendril",
+    });
+  }
+
+  // 乱舞する火球・スパーク粒子（36個）
+  for (let i = 0; i < 36; i++) {
+    const ang = (i / 36) * Math.PI * 2 + Math.random() * 0.25;
+    const spd = 6 + Math.random() * 18;
+    const up = 4 + Math.random() * 15;
+    const isGold = i % 3 === 0;
+    const isWhite = i % 7 === 0;
+    const sparkGeom = i % 2 === 0
+      ? new THREE.OctahedronGeometry(0.22 + Math.random() * 0.28, 0)
+      : new THREE.SphereGeometry(0.18 + Math.random() * 0.24, 8, 8);
+    const sparkMat = new THREE.MeshBasicMaterial({
+      color: isWhite ? 0xffffff : (isGold ? 0xffd166 : 0xff1e42),
+      transparent: true,
+      opacity: 1,
+    });
+    const spark = new THREE.Mesh(sparkGeom, sparkMat);
+    spark.position.set(origin.x, origin.y + 1.2, origin.z);
+    scene.add(spark);
+    finishFxList.push({
+      mesh: spark,
+      vel: new THREE.Vector3(Math.cos(ang) * spd, up, Math.sin(ang) * spd),
+      rotVel: new THREE.Vector3(8, 10, 6),
+      life: 0.7 + Math.random() * 0.55,
+      maxLife: 1.25,
+      kind: "spark",
+    });
+  }
+}
+
+function spawnChargeAuraRing(targetPos: THREE.Vector3, colorHex: number): void {
+  const ringGeom = new THREE.TorusGeometry(1.4 + Math.random() * 1.4, 0.08, 8, 28);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const ring = new THREE.Mesh(ringGeom, ringMat);
+  ring.position.set(targetPos.x, targetPos.y + 1.3, targetPos.z);
+  ring.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+  scene.add(ring);
+  finishFxList.push({
+    mesh: ring,
+    vel: new THREE.Vector3(0, 0.4, 0),
+    rotVel: new THREE.Vector3(3.5, 4.5, 2.5),
+    life: 0.55,
+    maxLife: 0.55,
+    kind: "ring",
+  });
+}
+
+function startFinishSequence(attacker: Combatant, defender: Combatant): void {
+  if (finishSequenceActive || battleEnded) return;
+  finishSequenceActive = true;
+  finishExplosionPending = true;
+  finishElapsedTimer = 0;
+  finishSecondBurstDone = false;
+  finishBonusEarned = Boolean(attacker.isPlayer);
+  defender.hp = 0;
+
+  // レターボックスを少し深めにして映画のドアップ感を強調
+  letterboxTop.style.height = "82px";
+  letterboxBottom.style.height = "82px";
+  triggerImpactFlash(0.92);
+
+  attacker.state = "finish_anim";
+  attacker.stateTime = 0;
+  attacker.firedProjectileInSwing = false;
+
+  const toDef = new THREE.Vector3().subVectors(defender.pos, attacker.pos).setY(0);
+  if (toDef.lengthSq() > 0.001) {
+    attacker.yaw = Math.atan2(toDef.x, toDef.z);
+  }
+
+  const quote = FINISH_QUOTES[attacker.spec.id] || "『ここで終わらせる!!』";
+  showCutin(`⚡ HYPER CLIMAX FINISH // ${attacker.spec.name}`, `★ ${attacker.spec.bloodArtName} ★`, quote, 3.2);
+  showCallout(`OVERDRIVE FINISH — ${quote}`, "#ff4d6d", 3.4);
+
+  spawnHyperExplosionWave(attacker.pos, attacker.spec.palette.aura, 0);
+  spawnChargeAuraRing(attacker.pos, attacker.spec.palette.aura);
+  shakeIntensity = Math.max(shakeIntensity, 0.9);
+}
+
+function updateFiveSecFinishSequence(rawDt: number): void {
+  if (!finishSequenceActive || battleEnded) return;
+  finishElapsedTimer += rawDt;
+
+  const finisher = player && player.hp > 0 ? player : enemy;
+  const victim = finisher === player ? enemy : player;
+
+  // 0.0s〜1.8s: フィニッシャーのドアップ中にエネルギーリング＆衝撃波を連続発生
+  if (finishElapsedTimer < 1.85 && finisher) {
+    if (Math.floor((finishElapsedTimer - rawDt) * 9) !== Math.floor(finishElapsedTimer * 9)) {
+      spawnChargeAuraRing(finisher.pos, finisher.spec.palette.aura);
+      shakeIntensity = Math.max(shakeIntensity, 0.45);
+    }
+  }
+
+  // 1.85s: ターゲットへ一気に踏み込み＆狙い撃ちドアップ移行
+  if (finishElapsedTimer >= 1.85 && finisher && victim) {
+    if (!finisher.firedProjectileInSwing) {
+      finisher.firedProjectileInSwing = true;
+      triggerImpactFlash(0.72);
+      spawnShockwave(finisher.pos, finisher.spec.palette.aura, 15, 0.85);
+      shakeIntensity = Math.max(shakeIntensity, 0.85);
+    }
+    const dir = new THREE.Vector3().subVectors(victim.pos, finisher.pos).setY(0);
+    const dist = dir.length();
+    if (dist > 2.4 && finishElapsedTimer < 3.25) {
+      dir.normalize();
+      finisher.pos.addScaledVector(dir, Math.min(dist - 2.2, rawDt * 18));
+    }
+  }
+
+  // 3.25s: 着弾！第1波の超ドアップ多重爆炎＆血の触手バースト
+  if (finishElapsedTimer >= 3.25 && finishExplosionPending && victim && finisher) {
+    finishExplosionPending = false;
+    spawnHyperExplosionWave(victim.pos, finisher.spec.palette.aura, 1);
+    shakeIntensity = Math.max(shakeIntensity, 1.65);
+  }
+
+  // 4.35s: 第2波の追撃大爆発（さらに爆炎・光柱・破片が弾ける）
+  if (finishElapsedTimer >= 4.35 && !finishSecondBurstDone && victim && finisher) {
+    finishSecondBurstDone = true;
+    triggerImpactFlash(0.88);
+    spawnHyperExplosionWave(victim.pos, 0xffbe0b, 2);
+    shakeIntensity = Math.max(shakeIntensity, 1.5);
+  }
+
+  // 5.45s: 第3波のフィニッシュ炸裂エフェクト
+  if (finishElapsedTimer >= 5.45 && victim && finisher && !(finisher as unknown as { _wave3Done?: boolean })._wave3Done) {
+    (finisher as unknown as { _wave3Done?: boolean })._wave3Done = true;
+    triggerImpactFlash(0.65);
+    spawnShockwave(victim.pos, 0xff1e42, 26, 1.1);
+    spawnChargeAuraRing(victim.pos, 0xffffff);
+    shakeIntensity = Math.max(shakeIntensity, 1.1);
+  }
+
+  // 約7.5s: ドラマチックな余韻を経て勝利画面へ移行
+  if (finishElapsedTimer >= 7.5) {
+    if (finisher) (finisher as unknown as { _wave3Done?: boolean })._wave3Done = false;
+    const playerWon = Boolean(player && (!enemy || enemy.hp <= 0));
+    finishBattle(playerWon);
+  }
+}
+
+function triggerPlayerTransformation(p: Combatant): void {
+  if (!p.isPlayer || p.state === "finish_anim") return;
+
+  if (p.enkiGauge >= 100 && !p.isEnki && !p.isRampage) {
+    p.isEnki = true;
+    p.enkiGauge = 0;
+    p.awakenedTimer = Math.max(p.awakenedTimer, 14);
+    p.arsenalGroup.visible = true;
+    if (p.authenticArsenal) p.authenticArsenal.group.visible = true;
+    setState(p, "awaken_anim");
+    showCutin("ENKI AWAKENING", "閻鬼の力・顕現！", "『抑えきれない鬼の本能が燃え上がる!!』", 0.9);
+    spawnShockwave(p.pos, 0xff5500, 10, 0.65);
+    shakeIntensity = 0.6;
+    return;
+  }
+
+  if ((p.isEnki || p.awakenedTimer > 0) && p.rampageGauge >= 100 && !p.isRampage) {
+    p.isRampage = true;
+    p.isEnki = false;
+    p.rampageGauge = 0;
+    p.rampageDecayTimer = 15.0;
+    p.arsenalGroup.visible = true;
+    if (p.authenticArsenal) p.authenticArsenal.group.visible = true;
+    setState(p, "awaken_anim");
+    showCutin("RAMPAGE MODE", "攻撃力2倍・アーセナル展開（15秒間）", "『すべてを撃ち砕く暴走領域!!』", 0.95);
+    spawnShockwave(p.pos, 0xff002b, 12, 0.75);
+    shakeIntensity = 0.85;
+    return;
+  }
+
+  if (p.bloodGauge >= 40 && p.awakenedTimer <= 0 && !p.isRampage) {
+    p.bloodGauge = Math.max(0, p.bloodGauge - 40);
+    p.awakenedTimer = 10;
+    setState(p, "awaken_anim");
+    showCutin("BLOOD ART RELEASE", p.spec.bloodArtName, "『血蝕解放!!』", 0.75);
+    spawnShockwave(p.pos, p.spec.palette.aura, 8, 0.55);
+  }
+}
+
+function updateCombatant(c: Combatant, target: Combatant, dt: number, snap?: InputSnapshot): void {
+  c.stateTime += dt;
+  c.animClock += dt;
+  if (c.hitFlashTimer > 0) c.hitFlashTimer = Math.max(0, c.hitFlashTimer - dt);
+  if (c.invulnTimer > 0) c.invulnTimer = Math.max(0, c.invulnTimer - dt);
+  if (c.comboWindow > 0) {
+    c.comboWindow = Math.max(0, c.comboWindow - dt);
+    if (c.comboWindow === 0) c.comboStep = 0;
+  }
+
+  if (c.awakenedTimer > 0) {
+    c.awakenedTimer = Math.max(0, c.awakenedTimer - dt);
+    if (c.awakenedTimer === 0 && !c.isRampage) {
+      c.isEnki = false;
+      if (c.arsenalNodes.length === 0) c.arsenalGroup.visible = false;
+    }
+  }
+
+  if (c.isRampage) {
+    c.rampageDecayTimer -= dt;
+    const drainTick = c.hp / 15;
+    c.hp = Math.max(1, c.hp - drainTick * dt);
+    if (c.rampageDecayTimer <= 0) {
+      c.isRampage = false;
+      c.arsenalGroup.visible = false;
+      showCallout("Rampage状態が終了しました", "#cbd5e1", 1.4);
+    }
+  }
+
+  if (c.state === "finish_anim") {
+    if (c.stateTime >= 0.58 && !c.firedProjectileInSwing) {
+      c.firedProjectileInSwing = true;
+      const toTarget = new THREE.Vector3().subVectors(target.pos, c.pos).setY(0);
+      const aimDir =
+        toTarget.lengthSq() > 0.001
+          ? toTarget.normalize()
+          : new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+      c.yaw = Math.atan2(aimDir.x, aimDir.z);
+      const shotColor = c.isRampage ? 0xff002b : c.isEnki ? 0xff5500 : c.spec.palette.aura;
+      spawnProjectile(c.pos, aimDir, shotColor, c.isPlayer, 999, true, c.pos.y + 1.35, false);
+      spawnShockwave(c.pos, shotColor, 9.5, 0.55);
+      shakeIntensity = Math.max(shakeIntensity, 0.75);
+    }
+    if (c.stateTime >= 1.45) {
+      setState(c, "idle");
+    }
+  } else if (c.state === "awaken_anim") {
+    if (c.stateTime >= 0.65) {
+      setState(c, "idle");
+    }
+  } else if (c.state === "hitstun") {
+    if (c.stateTime >= 0.24) {
+      setState(c, "idle");
+    }
+  } else if (c.state === "light_attack") {
+    if (c.stateTime >= 0.14 && !c.firedProjectileInSwing) {
+      c.firedProjectileInSwing = true;
+      const toTarget = new THREE.Vector3().subVectors(target.pos, c.pos).setY(0);
+      const dist = toTarget.length();
+      if (dist <= 4.5) {
+        applyDamage(c, target, c.spec.attackPower * (0.95 + c.comboStep * 0.15));
+      } else {
+        const dir = dist > 0.001 ? toTarget.normalize() : new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+        c.yaw = Math.atan2(dir.x, dir.z);
+        spawnProjectile(c.pos, dir, c.spec.palette.accent, c.isPlayer, c.spec.attackPower * 0.85, false);
+      }
+    }
+    if (c.stateTime >= 0.36) {
+      setState(c, "idle");
+    }
+  } else if (c.state === "heavy_attack") {
+    if (c.stateTime >= 0.24 && !c.firedProjectileInSwing) {
+      c.firedProjectileInSwing = true;
+      const toTarget = new THREE.Vector3().subVectors(target.pos, c.pos).setY(0);
+      const dir =
+        toTarget.lengthSq() > 0.001
+          ? toTarget.normalize()
+          : new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+      c.yaw = Math.atan2(dir.x, dir.z);
+      spawnProjectile(c.pos, dir, c.spec.palette.aura, c.isPlayer, c.spec.attackPower * 1.55, false, c.pos.y + 1.2, false);
+      spawnShockwave(c.pos, c.spec.palette.aura, 4.5, 0.35);
+    }
+    if (c.stateTime >= 0.52) {
+      setState(c, "idle");
+    }
+  } else if (c.state === "special_attack") {
+    if (c.stateTime >= 0.22 && !c.firedProjectileInSwing) {
+      c.firedProjectileInSwing = true;
+      const toTarget = new THREE.Vector3().subVectors(target.pos, c.pos).setY(0);
+      const dir =
+        toTarget.lengthSq() > 0.001
+          ? toTarget.normalize()
+          : new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+      c.yaw = Math.atan2(dir.x, dir.z);
+      spawnProjectile(c.pos, dir, 0xff2a4b, c.isPlayer, c.spec.attackPower * 1.95, false, c.pos.y + 1.3, false);
+      spawnShockwave(c.pos, 0xff2a4b, 6.5, 0.45);
+    }
+    if (c.stateTime >= 0.58) {
+      setState(c, "idle");
+    }
+  } else if (c.isPlayer && snap && !finishSequenceActive && !battleEnded) {
+    if (snap.awakenPressed) {
+      triggerPlayerTransformation(c);
+    } else if (keysDown.has("KeyF") && c.isRampage) {
+      if (c.stateTime >= 0.08) {
+        c.stateTime = 0;
+        const dir = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+        spawnProjectile(c.pos, dir, 0xff1e42, true, c.spec.attackPower * 0.45, false, c.pos.y + 1.35, true);
+      }
+    } else if (snap.specialPressed && c.bloodGauge >= 25) {
+      c.bloodGauge -= 25;
+      setState(c, "special_attack");
+    } else if (snap.heavyAttackPressed) {
+      setState(c, "heavy_attack");
+    } else if (snap.lightAttackPressed) {
+      c.comboStep = (c.comboStep % 3) + 1;
+      c.comboWindow = 0.8;
+      setState(c, "light_attack");
+    } else if (snap.dodgePressed && c.stamina >= 20) {
+      c.stamina -= 20;
+      c.invulnTimer = 0.35;
+      setState(c, "dodge");
+      const dir = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw));
+      c.vel.addScaledVector(dir, 16);
+    } else if (snap.jumpPressed && c.pos.y <= 0.01) {
+      c.vel.y = 10.5;
+      setState(c, "jump");
+    } else if (snap.guardHeld) {
+      setState(c, "guard");
+    } else {
+      const moveInput = new THREE.Vector3(snap.moveX, 0, snap.moveZ);
+      if (moveInput.lengthSq() > 0.001) {
+        moveInput.normalize();
+        const forwardCam = new THREE.Vector3(-Math.sin(camYaw), 0, -Math.cos(camYaw));
+        const rightCam = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw));
+        const worldMove = new THREE.Vector3()
+          .addScaledVector(forwardCam, -moveInput.z)
+          .addScaledVector(rightCam, moveInput.x)
+          .normalize();
+
+        const spd = c.spec.moveSpeed * (snap.sprintHeld ? 1.45 : 1.0) * (c.isRampage ? 1.25 : 1.0);
+        c.vel.x = worldMove.x * spd;
+        c.vel.z = worldMove.z * spd;
+        c.yaw = Math.atan2(worldMove.x, worldMove.z);
+        if (c.pos.y <= 0.01) {
+          setState(c, snap.sprintHeld ? "sprint" : "run");
+        }
+    } else {
+        c.vel.x *= Math.pow(0.001, dt);
+        c.vel.z *= Math.pow(0.001, dt);
+        if (c.pos.y <= 0.01 && c.state !== "guard") {
+          setState(c, "idle");
+        }
+      }
+    }
+  } else if (!c.isPlayer && !finishSequenceActive && !battleEnded) {
+    c.aiDecisionTimer -= dt;
+    c.aiActionCooldown = Math.max(0, c.aiActionCooldown - dt);
+    const toPlayer = new THREE.Vector3().subVectors(target.pos, c.pos).setY(0);
+    const dist = toPlayer.length();
+    if (dist > 0.001) {
+      toPlayer.normalize();
+      c.yaw = Math.atan2(toPlayer.x, toPlayer.z);
+    }
+
+    if (c.aiDecisionTimer <= 0) {
+      c.aiDecisionTimer = 0.55 + Math.random() * 0.45;
+      if (dist > 6.0) {
+        c.aiDesiredMove.copy(toPlayer);
+      } else if (dist < 2.2) {
+        c.aiDesiredMove.copy(toPlayer).multiplyScalar(-0.6);
+      } else {
+        c.aiDesiredMove.set(-toPlayer.z, 0, toPlayer.x);
+      }
+    }
+
+    c.vel.x = c.aiDesiredMove.x * c.spec.moveSpeed * 0.65;
+    c.vel.z = c.aiDesiredMove.z * c.spec.moveSpeed * 0.65;
+    if (c.pos.y <= 0.01 && c.state === "idle" && c.aiDesiredMove.lengthSq() > 0.1) {
+      setState(c, "run");
+    }
+
+    if (c.aiActionCooldown <= 0 && dist < 11) {
+      c.aiActionCooldown = 1.65 + Math.random() * 1.1;
+      if (dist < 3.2) {
+        c.comboStep = (c.comboStep % 3) + 1;
+        setState(c, "light_attack");
+      } else {
+        setState(c, "heavy_attack");
+      }
+    }
+  }
+
+  c.stamina = Math.min(c.maxStamina, c.stamina + 18 * dt);
+  c.vel.y -= 26 * dt;
+  c.pos.addScaledVector(c.vel, dt);
+
+  if (c.pos.y <= 0) {
+    c.pos.y = 0;
+    c.vel.y = 0;
+    if (c.state === "jump") setState(c, "idle");
+  }
+
+  const radiusLimit = 40.5;
+  const rDist = Math.hypot(c.pos.x, c.pos.z);
+  if (rDist > radiusLimit) {
+    c.pos.x = (c.pos.x / rDist) * radiusLimit;
+    c.pos.z = (c.pos.z / rDist) * radiusLimit;
+  }
+
+  if (c.rigGroup.parent !== scene) {
+    scene.add(c.rigGroup);
+  }
+  c.rigGroup.visible = true;
+  if (!Number.isFinite(c.rigGroup.scale.x) || !Number.isFinite(c.rigGroup.scale.y) || !Number.isFinite(c.rigGroup.scale.z) || c.rigGroup.scale.x < 0.001 || c.rigGroup.scale.y < 0.001 || c.rigGroup.scale.z < 0.001) {
+    c.rigGroup.scale.set(1, 1, 1);
+  }
+  c.rigGroup.position.copy(c.pos);
+  c.rigGroup.rotation.y = c.yaw;
+
+  c.visual.hornsGroup.visible = c.isEnki || c.isRampage || c.awakenedTimer > 0;
+  c.visual.coatMat.emissiveIntensity =
+    c.hitFlashTimer > 0
+      ? 1.5
+      : c.isRampage
+      ? 1.1
+      : c.isEnki || c.awakenedTimer > 0
+      ? 0.75
+      : 0.35;
+
+    const showArsenal = c.isRampage || c.isEnki;
+  if (c.authenticArsenal) {
+    c.authenticArsenal.group.visible = showArsenal;
+    if (showArsenal) {
+      const tNow = performance.now() * 0.004;
+      const scaleBoost = c.isRampage ? 1.15 : 0.82;
+      c.authenticArsenal.group.scale.setScalar(scaleBoost);
+      c.authenticArsenal.weapons.forEach((w, wIdx) => {
+        const baseY = w.userData.baseY ?? w.position.y;
+        w.userData.baseY = baseY;
+        w.position.y = baseY + Math.sin(tNow + wIdx * 1.3) * 0.14;
+        w.rotation.z += dt * (c.isRampage ? 0.65 : 0.25) * (wIdx % 2 === 0 ? 1 : -1);
+      });
+      c.authenticArsenal.tendrils.forEach((td, tIdx) => {
+        td.rotation.x += dt * 1.4;
+        td.rotation.y += dt * 1.1;
+        const s = 0.85 + Math.sin(tNow * 1.6 + tIdx) * 0.3;
+        td.scale.set(1, s, 1);
+      });
+    }
+  }
+  if (c.arsenalGroup.visible) {
+    c.arsenalGroup.rotation.y += dt * 2.5;
+    c.arsenalNodes.forEach((node, idx) => {
+      const ang = (idx / c.arsenalNodes.length) * Math.PI * 2;
+      const rad = 1.7 + Math.sin(performance.now() * 0.006 + idx) * 0.18;
+      node.position.set(
+        Math.cos(ang) * rad,
+        1.5 + Math.sin(performance.now() * 0.004 + idx * 1.4) * 0.25,
+        Math.sin(ang) * rad
+      );
+    });
+  }
+
+  const targetPose = computeArticulatedPose(c);
+  lerpPose(c.currentPose, targetPose, Math.min(1, dt * 16));
+
+    const anyRigObj = c.rig as unknown as Record<string, unknown>;
+  if (typeof anyRigObj.applyPose === "function") {
+    try {
+      (anyRigObj.applyPose as (p: RigPose, s?: string, st?: number) => void)(c.currentPose, c.state, c.stateTime);
+    } catch {}
+  }
+  if (typeof anyRigObj.update === "function") {
+    try {
+      (anyRigObj.update as (dt: number, state: string, stateTime: number, pose: RigPose) => void)(dt, c.state, c.stateTime, c.currentPose);
+    } catch {}
+  }
+
+  // HumanoidRig.ts のボーン階層へポーズを直接反映（膝・肘・腰・胸・肩・脚を確実に可動）
+  const setBoneRot = (boneKey: string, rx?: number, ry?: number, rz?: number) => {
+    const b = anyRigObj[boneKey] as THREE.Object3D | undefined;
+    if (b && b.rotation) {
+      if (rx !== undefined) b.rotation.x = rx;
+      if (ry !== undefined) b.rotation.y = ry;
+      if (rz !== undefined) b.rotation.z = rz;
+    }
+  };
+  const hipsBone = anyRigObj.hipsBone as THREE.Object3D | undefined;
+  if (hipsBone && hipsBone.position) {
+    hipsBone.position.y = c.currentPose.hipY;
+  }
+  setBoneRot("hipsBone", c.currentPose.hipRx, 0, 0);
+  setBoneRot("spineBone", c.currentPose.spineRx, 0, 0);
+  setBoneRot("chestBone", c.currentPose.chestRx, c.currentPose.chestRy, 0);
+  setBoneRot("neckBone", c.currentPose.neckRx, 0, 0);
+  setBoneRot("headBone", c.currentPose.headRx, 0, 0);
+
+  setBoneRot("leftUpperArmBone", c.currentPose.lUpperRx, 0, c.currentPose.lUpperRz);
+  setBoneRot("leftElbowBone", c.currentPose.lElbowRx, 0, 0);
+  setBoneRot("leftForearmBone", c.currentPose.lElbowRx * 0.35, 0, 0);
+  setBoneRot("leftWristBone", c.currentPose.lWristRx, 0, 0);
+
+  setBoneRot("rightUpperArmBone", c.currentPose.rUpperRx, 0, c.currentPose.rUpperRz);
+  setBoneRot("rightElbowBone", c.currentPose.rElbowRx, 0, 0);
+  setBoneRot("rightForearmBone", c.currentPose.rElbowRx * 0.35, 0, 0);
+  setBoneRot("rightWristBone", c.currentPose.rWristRx, 0, 0);
+
+  setBoneRot("leftThighBone", c.currentPose.lThighRx, 0, 0);
+  setBoneRot("leftKneeBone", c.currentPose.lKneeRx, 0, 0);
+  setBoneRot("leftShinBone", c.currentPose.lKneeRx * 0.25, 0, 0);
+  setBoneRot("leftAnkleBone", c.currentPose.lAnkleRx, 0, 0);
+
+  setBoneRot("rightThighBone", c.currentPose.rThighRx, 0, 0);
+  setBoneRot("rightKneeBone", c.currentPose.rKneeRx, 0, 0);
+  setBoneRot("rightShinBone", c.currentPose.rKneeRx * 0.25, 0, 0);
+  setBoneRot("rightAnkleBone", c.currentPose.rAnkleRx, 0, 0);
+
+  const flapL = anyRigObj.coatFlapL as THREE.Object3D | undefined;
+  const flapR = anyRigObj.coatFlapR as THREE.Object3D | undefined;
+  if (flapL && flapL.rotation) flapL.rotation.x = c.currentPose.coatRx;
+  if (flapR && flapR.rotation) flapR.rotation.x = c.currentPose.coatRx;
+
+  const horns = anyRigObj.oniHorns as THREE.Object3D | undefined;
+  if (horns) horns.visible = c.isEnki || c.isRampage || c.awakenedTimer > 0;
+
+  const flameAura = anyRigObj.flameAuraGroup as THREE.Object3D | undefined;
+  if (flameAura) flameAura.visible = c.isEnki || c.isRampage || c.awakenedTimer > 0;
+
+  const rampageArsenal = anyRigObj.rampageArsenalGroup as THREE.Object3D | undefined;
+  if (rampageArsenal) rampageArsenal.visible = c.isRampage;
+}
+
+function updateHud(): void {
+  if (!player || !enemy) return;
+
+  const updateCard = (c: Combatant, card: typeof playerHud, prefix: string) => {
+    card.root.querySelector("strong")!.textContent = `${prefix}: ${c.spec.name}`;
+    card.hpText.textContent = `${Math.ceil(c.hp)} / ${c.maxHp}`;
+    card.hpBar.style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
+    card.bloodBar.style.width = `${c.bloodGauge}%`;
+    card.enkiBar.style.width = `${c.enkiGauge}%`;
+    card.rampageBar.style.width = `${c.rampageGauge}%`;
+
+    if (c.isRampage) {
+      card.stateBadge.textContent = ` RAMPAGE (ATK x2) 残り ${Math.max(0, c.rampageDecayTimer).toFixed(1)}s`;
+    } else if (c.isEnki) {
+      card.stateBadge.textContent = ` ENKI覚醒中 (Rampage ${Math.floor(c.rampageGauge)}%)`;
+    } else if (c.awakenedTimer > 0) {
+      card.stateBadge.textContent = ` 血蝕解放中 (${c.awakenedTimer.toFixed(1)}s)`;
+    } else {
+      card.stateBadge.textContent = `血蝕:${Math.floor(c.bloodGauge)} / Enki:${Math.floor(c.enkiGauge)} / Rampage:${Math.floor(c.rampageGauge)}`;
+    }
+  };
+
+  updateCard(player, playerHud, "YOU");
+  updateCard(enemy, enemyHud, "CPU");
+}
+
+// --- Main Loop ---
+let lastTime = performance.now();
+
+function animate(now: number): void {
+  requestAnimationFrame(animate);
+  const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+
+  const dt = finishSequenceActive ? rawDt * 0.85 : rawDt;
+
+  if (cutinTimer > 0) {
+    cutinTimer = Math.max(0, cutinTimer - rawDt);
+    if (cutinTimer === 0) {
+      centerBanner.style.display = "none";
+    }
+  }
+
+  if (calloutTimer > 0) {
+    calloutTimer = Math.max(0, calloutTimer - rawDt);
+    if (calloutTimer === 0) {
+      calloutBox.style.display = "none";
+    }
+  }
+
+  if (endTransitionTimer > 0) {
+    endTransitionTimer = Math.max(0, endTransitionTimer - rawDt);
+    if (endTransitionTimer === 0) {
+      enterHome();
+      return;
+    }
+  }
+
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.life -= dt;
+    const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+    sw.mesh.scale.setScalar(1 + prog * sw.maxScale);
+    (sw.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - prog) * 0.85);
+    if (sw.life <= 0) {
+      scene.remove(sw.mesh);
+      sw.mesh.geometry.dispose();
+      (sw.mesh.material as THREE.Material).dispose();
+      shockwaves.splice(i, 1);
+    }
+  }
+
+    for (let i = explosionBursts.length - 1; i >= 0; i--) {
+    const b = explosionBursts[i];
+    b.life -= rawDt;
+    b.vel.y -= 22 * rawDt;
+    b.mesh.position.addScaledVector(b.vel, rawDt);
+    if (b.mesh.position.y < 0.1) {
+      b.mesh.position.y = 0.1;
+      b.vel.y *= -0.35;
+    }
+    const ratio = Math.max(0, b.life / b.maxLife);
+    if (b.mesh.geometry instanceof THREE.SphereGeometry && b.mesh.geometry.parameters.radius > 0.9) {
+      b.mesh.scale.setScalar(1 + (1 - ratio) * 4.5);
+    } else {
+      b.mesh.scale.setScalar(Math.max(0.05, ratio * 1.2));
+    }
+    const mat = b.mesh.material as THREE.MeshBasicMaterial;
+    if (mat && "opacity" in mat) mat.opacity = ratio;
+    if (b.life <= 0) {
+      scene.remove(b.mesh);
+      b.mesh.geometry.dispose();
+      mat?.dispose?.();
+      explosionBursts.splice(i, 1);
+    }
+  }
+
+  if (comboDecayTimer > 0) {
+    comboDecayTimer = Math.max(0, comboDecayTimer - rawDt);
+    if (comboDecayTimer === 0) {
+      battleComboCount = 0;
+      comboHud.style.display = "none";
+    }
+  }
+
+  if (hitstopTimer > 0) {
+    hitstopTimer = Math.max(0, hitstopTimer - rawDt);
+  }
+  updateFiveSecFinishSequence(rawDt);
+  for (let i = finishFxList.length - 1; i >= 0; i--) {
+    const fx = finishFxList[i];
+    fx.life -= rawDt;
+    fx.mesh.position.addScaledVector(fx.vel, rawDt);
+    fx.mesh.rotation.x += fx.rotVel.x * rawDt;
+    fx.mesh.rotation.y += fx.rotVel.y * rawDt;
+    fx.mesh.rotation.z += fx.rotVel.z * rawDt;
+
+    if (fx.kind === "spark" || fx.kind === "tendril") {
+      fx.vel.y -= 20 * rawDt;
+      if (fx.mesh.position.y < 0.1) {
+        fx.mesh.position.y = 0.1;
+        fx.vel.y *= -0.4;
+      }
+    }
+
+    const ratio = Math.max(0, fx.life / fx.maxLife);
+    if (fx.kind === "core") {
+      fx.mesh.scale.setScalar(1 + (1 - ratio) * 6.0);
+    } else if (fx.kind === "pillar") {
+      const s = 1 + (1 - ratio) * 1.4;
+      fx.mesh.scale.set(s, 1, s);
+    } else if (fx.kind === "ring") {
+      fx.mesh.scale.setScalar(0.5 + (1 - ratio) * 3.5);
+    } else {
+      fx.mesh.scale.setScalar(Math.max(0.08, ratio * 1.35));
+    }
+
+    fx.mesh.traverse((child) => {
+      const m = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+      if (m && "transparent" in m) {
+        m.transparent = true;
+        m.opacity = Math.min(1, ratio * 1.15);
+      }
+    });
+
+    if (fx.life <= 0) {
+      scene.remove(fx.mesh);
+      fx.mesh.traverse((child) => {
+        const meshObj = child as THREE.Mesh;
+        meshObj.geometry?.dispose?.();
+        const mat = meshObj.material as THREE.Material | undefined;
+        mat?.dispose?.();
+      });
+      finishFxList.splice(i, 1);
+    }
+  }
+
+  if (!homeVisible && player && enemy) {
+    const snap = consumeInput();
+    camYaw -= snap.lookDeltaX;
+    camPitch = Math.max(-0.25, Math.min(0.85, camPitch + snap.lookDeltaY));
+
+    updateCombatant(player, enemy, dt, snap);
+    updateCombatant(enemy, player, dt);
+
+    rimLight.position.set(player.pos.x, player.pos.y + 4.5, player.pos.z);
+
+    if (!battleEnded && !finishSequenceActive) {
+      if (enemy.hp <= 0) {
+        finishBattle(true);
+      } else if (player.hp <= 0) {
+        finishBattle(false);
+      }
+    }
+
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const p = projectiles[i];
+      p.life -= dt;
+      p.pos.addScaledVector(p.vel, dt);
+      p.mesh.position.copy(p.pos);
+
+      const target = p.fromPlayer ? enemy : player;
+      const attacker = p.fromPlayer ? player : enemy;
+      const hitDist = Math.hypot(p.pos.x - target.pos.x, p.pos.z - target.pos.z);
+
+      if (hitDist <= p.radius + 1.0 && Math.abs(p.pos.y - (target.pos.y + 1.25)) <= 2.0) {
+        if (p.isFinish) {
+          target.hp = 0;
+          spawnFinishExplosion(target.pos, attacker.spec.palette.aura);
+          shakeIntensity = Math.max(shakeIntensity, 1.35);
+          if (finishExplosionPending) {
+            finishExplosionPending = false;
+            setTimeout(() => {
+              if (!battleEnded) finishBattle(p.fromPlayer);
+            }, 420);
+          }
+    } else {
+          applyDamage(attacker, target, p.damage, false);
+        }
+        scene.remove(p.mesh);
+        projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (p.life <= 0) {
+        if (p.isFinish && finishExplosionPending) {
+          finishExplosionPending = false;
+          spawnShockwave(p.pos, 0xff0033, 12, 0.7);
+          finishBattle(p.fromPlayer);
+        }
+        scene.remove(p.mesh);
+        projectiles.splice(i, 1);
+      }
+    }
+
+            const isFinishCam = finishSequenceActive || finishExplosionPending;
+    const finisherObj = player && player.hp > 0 ? player : enemy;
+    const victimObj = finisherObj === player ? enemy : player;
+
+    const pState = String(player.state || "");
+    const isPlayerInAction =
+      pState.includes("attack") ||
+      pState.includes("rush") ||
+      pState.includes("shoot") ||
+      pState.includes("blood") ||
+      pState.includes("art") ||
+      pState.includes("special") ||
+      pState.includes("finish") ||
+      player.attackTimer > 0;
+
+    if (isPlayerInAction || isFinishCam) {
+      motionCamPhase += rawDt * (isFinishCam ? 5.2 : 8.5);
+    } else {
+      motionCamPhase *= Math.max(0, 1 - rawDt * 5);
+    }
+
+    let distCam = 8.5;
+    let pitchClamped = Math.max(0.12, Math.min(0.62, camPitch));
+    let orbitYaw = camYaw;
+    const anchorPos = new THREE.Vector3().copy(player.pos);
+    let lookY = player.pos.y + 1.5;
+    let targetRoll = 0;
+    let dynamicHeightBoost = 0;
+
+    if (isFinishCam && finisherObj && victimObj) {
+      // フィニッシュモーション中：うねる旋回・急接近・スイング＆傾き
+      const swingWave = Math.sin(finishElapsedTimer * 3.4) * 0.45;
+      orbitYaw = camYaw + finishElapsedTimer * 0.78 + swingWave;
+      if (finishElapsedTimer < 1.85) {
+        distCam = 2.65 + Math.sin(finishElapsedTimer * 4.0) * 0.25;
+        pitchClamped = 0.13 + Math.sin(finishElapsedTimer * 3.0) * 0.05;
+        anchorPos.copy(finisherObj.pos);
+        lookY = finisherObj.pos.y + 1.55;
+        targetRoll = Math.sin(finishElapsedTimer * 5.0) * 0.14;
+        dynamicHeightBoost = 0.25;
+      } else if (finishElapsedTimer < 3.25) {
+        const t2 = (finishElapsedTimer - 1.85) / 1.4;
+        distCam = 3.8 - t2 * 1.1;
+        pitchClamped = 0.16 + Math.cos(finishElapsedTimer * 4.2) * 0.06;
+        anchorPos.lerpVectors(finisherObj.pos, victimObj.pos, 0.55 + t2 * 0.35);
+        lookY = victimObj.pos.y + 1.45;
+        targetRoll = -0.18 * Math.sin(t2 * Math.PI);
+        dynamicHeightBoost = -0.15;
+      } else if (finishElapsedTimer < 5.6) {
+        const t3 = finishElapsedTimer - 3.25;
+        distCam = 4.1 + Math.sin(t3 * 4.5) * 0.65;
+        pitchClamped = 0.22 + Math.cos(t3 * 3.8) * 0.08;
+        anchorPos.copy(victimObj.pos);
+        lookY = victimObj.pos.y + 1.35;
+        targetRoll = Math.sin(t3 * 7.5) * 0.16;
+        dynamicHeightBoost = 0.35 + Math.sin(t3 * 6.0) * 0.25;
+      } else {
+        const t4 = finishElapsedTimer - 5.6;
+        distCam = 6.8 + t4 * 1.65;
+        pitchClamped = 0.26 + Math.min(0.14, t4 * 0.07);
+        anchorPos.lerpVectors(finisherObj.pos, victimObj.pos, 0.5);
+        lookY = anchorPos.y + 1.5;
+        targetRoll = Math.sin(t4 * 2.5) * 0.06;
+        dynamicHeightBoost = 0.4;
+      }
+    } else if (isPlayerInAction) {
+      // 通常バトルのモーション中：攻撃・ラッシュ・血蝕技に合わせてカメラを躍動的に動かす
+      const stepFactor = Math.max(1, Number((player as unknown as { rushStep?: number }).rushStep || 1));
+      const actionSwing = Math.sin(motionCamPhase) * (0.22 + stepFactor * 0.05);
+      const actionZoom = -0.95 - Math.abs(Math.cos(motionCamPhase)) * 0.85;
+      orbitYaw = camYaw + actionSwing;
+      distCam = Math.max(4.6, 8.5 + actionZoom);
+      pitchClamped = Math.max(0.1, Math.min(0.65, camPitch + Math.sin(motionCamPhase * 1.5) * 0.07));
+      targetRoll = Math.sin(motionCamPhase) * (0.07 * stepFactor);
+      dynamicHeightBoost = Math.cos(motionCamPhase * 2.0) * 0.28;
+      lookY = player.pos.y + 1.52 + Math.sin(motionCamPhase * 2.0) * 0.14;
+    }
+
+    const desiredCamPos = new THREE.Vector3(
+      anchorPos.x + Math.sin(orbitYaw) * Math.cos(pitchClamped) * distCam,
+      anchorPos.y + (isFinishCam ? 1.55 : 2.6) + dynamicHeightBoost + Math.sin(pitchClamped) * distCam,
+      anchorPos.z + Math.cos(orbitYaw) * Math.cos(pitchClamped) * distCam
+    );
+    camera.position.lerp(desiredCamPos, Math.min(1, rawDt * (isFinishCam ? 14 : 17)));
+
+    if (shakeIntensity > 0) {
+      camera.position.x += (Math.random() - 0.5) * shakeIntensity * 0.55;
+      camera.position.y += (Math.random() - 0.5) * shakeIntensity * 0.55;
+      camera.position.z += (Math.random() - 0.5) * shakeIntensity * 0.35;
+      shakeIntensity = Math.max(0, shakeIntensity - rawDt * 2.4);
+    }
+
+    camRollAngle += (targetRoll - camRollAngle) * Math.min(1, rawDt * 12);
+
+    if (isFinishCam && finisherObj && victimObj) {
+      if (finishElapsedTimer < 1.85) {
+        camera.lookAt(finisherObj.pos.x, finisherObj.pos.y + 1.55, finisherObj.pos.z);
+      } else if (finishElapsedTimer < 5.6) {
+        camera.lookAt(victimObj.pos.x, victimObj.pos.y + 1.35, victimObj.pos.z);
+      } else {
+        const mid = new THREE.Vector3().lerpVectors(finisherObj.pos, victimObj.pos, 0.5);
+        camera.lookAt(mid.x, mid.y + 1.45, mid.z);
+
+    } else {
+      const lookX = player.pos.x + Math.sin(orbitYaw - camYaw) * 0.85;
+      camera.lookAt(lookX, lookY, player.pos.z);
+    }
+    camera.rotation.z += camRollAngle;
+    }
+    updateHud();
+  } else {
+    const tSec = now * 0.00022;
+    camera.fov = 58;
+    camera.updateProjectionMatrix();
+    camera.position.set(Math.sin(tSec) * 24, 11, Math.cos(tSec) * 24);
+    camera.lookAt(0, 3.5, 0);
+  }
+
+  renderer.render(scene, camera);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+requestAnimationFrame(animate);

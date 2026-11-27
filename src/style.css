@@ -1,0 +1,27 @@
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+html, body, #app { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0d14; font-family: sans-serif; color: #fff; touch-action: none; }
+#game-canvas { display: block; width: 100%; height: 100%; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+.top-bar { display: flex; justify-content: space-between; padding: 16px 20px; gap: 16px; }
+.status-box { width: min(340px, 44vw); background: rgba(12,16,28,0.72); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; padding: 10px 12px; }
+.status-header { display: flex; justify-content: space-between; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.hp-track { width: 100%; height: 12px; background: rgba(255,255,255,0.14); border-radius: 6px; overflow: hidden; }
+.hp-fill { height: 100%; width: 100%; transition: width 0.12s linear; }
+.player-hp { background: linear-gradient(90deg, #ff3b5c, #ff8a3d); }
+.enemy-hp { background: linear-gradient(90deg, #a855f7, #ec4899); }
+.sub-bar { margin-top: 6px; font-size: 11px; color: #cbd5e1; display: flex; justify-content: space-between; }
+#combo-badge { position: fixed; top: 96px; right: 24px; font-size: 24px; font-weight: 900; font-style: italic; color: #ffd166; opacity: 0; transition: opacity 0.15s; }
+#combo-badge.active { opacity: 1; }
+#center-banner { position: fixed; top: 42%; left: 50%; transform: translate(-50%, -50%); text-align: center; background: rgba(10,13,24,0.9); border: 1px solid rgba(255,255,255,0.25); border-radius: 14px; padding: 20px 28px; pointer-events: auto; display: none; }
+#center-banner.show { display: block; }
+#retry-btn { padding: 10px 24px; font-size: 15px; font-weight: 700; border: none; border-radius: 8px; background: linear-gradient(135deg, #ff3b5c, #ff7b00); color: #fff; cursor: pointer; margin-top: 12px; }
+#controls-hint { position: fixed; left: 20px; bottom: 18px; background: rgba(12,16,28,0.65); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px 12px; font-size: 11.5px; color: #cbd5e1; }
+#touch-ui { position: fixed; inset: 0; pointer-events: none; z-index: 20; display: none; }
+body.touch-device #touch-ui, body.show-touch-ui #touch-ui { display: block; }
+#stick-zone { position: fixed; left: 24px; bottom: 24px; width: 136px; height: 136px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1.5px solid rgba(255,255,255,0.25); pointer-events: auto; }
+#stick-knob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: rgba(255,255,255,0.45); border: 2px solid #fff; }
+#action-buttons { position: fixed; right: 22px; bottom: 24px; display: grid; grid-template-columns: repeat(2, 66px); gap: 10px; pointer-events: auto; }
+.act-btn { width: 66px; height: 66px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.35); background: rgba(16,22,38,0.72); color: #fff; font-size: 12px; font-weight: 800; }
+.act-btn.pressed { transform: scale(0.92); background: rgba(255,77,109,0.75); }
+#top-actions { position: fixed; top: 74px; right: 20px; pointer-events: auto; }
+.mini-btn { padding: 6px 10px; font-size: 11px; font-weight: 700; border-radius: 6px; border: 1px solid rgba(255,255,255,0.25); background: rgba(15,20,34,0.75); color: #e2e8f0; cursor: pointer; }
