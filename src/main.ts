@@ -3,10 +3,10 @@ import { HumanoidRig, type CharacterSpec, type ActionState } from "./entities/Hu
 import { mountMobileControls } from './mobileControls';
 import type { VirtualStickState } from './mobileControls';
 let __mobileStickState: VirtualStickState = { x: 0, y: 0, active: false };
-typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
-void __mobileStickState;
+const __mobileControls = typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
+(window as any).__tougenSetBattleActive = (active: boolean) => __mobileControls?.setBattleActive(active);
 (window as any).__tougenMobileStick = () => __mobileStickState;
-
+typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
 export interface InputSnapshot {
   moveX: number;
   moveZ: number;

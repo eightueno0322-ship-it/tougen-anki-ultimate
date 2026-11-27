@@ -7,18 +7,19 @@ export interface VirtualStickState {
 export interface MobileControlsHandle {
   getStickVector: () => VirtualStickState;
   isMobileDevice: () => boolean;
+  setBattleActive: (active: boolean) => void;
   updateUiScale: () => void;
   destroy: () => void;
 }
 
 export function detectMobileDevice(): boolean {
-if (typeof window === 'undefined') return false;
-const coarsePointer =
-typeof window.matchMedia === 'function' &&
-window.matchMedia('(pointer: coarse)').matches;
-const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 500 && window.innerWidth <= 900;
-return Boolean((coarsePointer || touchCapable) && smallViewport);
+  if (typeof window === 'undefined') return false;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const smallViewport = Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth <= 960;
+  return Boolean((coarsePointer || touchCapable) && smallViewport);
 }
 
 export function computeUiScale(): number {
@@ -43,6 +44,7 @@ export function mountMobileControls(options?: {
   hideArrowSelector?: string;
 }): MobileControlsHandle {
   const state: VirtualStickState = { x: 0, y: 0, active: false };
+  let battleActive = false;
   const styleId = 'tougen-responsive-ui-style';
   const containerId = 'tougen-virtual-stick-root';
 
@@ -116,7 +118,7 @@ export function mountMobileControls(options?: {
       -webkit-user-select: none;
     }
 
-    #${containerId}.is-mobile-active {
+    #${containerId}.is-mobile-battle-active {
       display: block !important;
     }
 
@@ -201,11 +203,37 @@ export function mountMobileControls(options?: {
     });
   };
 
-  const adjustLayoutForMobile = (isMobile: boolean) => {
+  const resetStick = () => {
+    state.x = 0;
+    state.y = 0;
+    state.active = false;
+    activePointerId = null;
+    currentOffsetX = 0;
+    currentOffsetY = 0;
+    applyKnobTransform(true);
+    options?.onMoveChange?.({ ...state });
+  };
+
+  const syncVisibility = () => {
+    const mobile = detectMobileDevice();
+    const shouldShow = mobile && battleActive;
+    rootEl?.classList.toggle('is-mobile-battle-active', shouldShow);
+    hideArrowElements(shouldShow);
+    if (!shouldShow && state.active) {
+      resetStick();
+    }
+  };
+
+  const setBattleActive = (active: boolean) => {
+    battleActive = Boolean(active);
+    syncVisibility();
+  };
+
+  const adjustLayoutForMobile = () => {
+    const isMobile = detectMobileDevice();
     const scale = computeUiScale();
     document.documentElement.style.setProperty('--ui-scale', String(scale));
-    rootEl?.classList.toggle('is-mobile-active', isMobile);
-    hideArrowElements(isMobile);
+    syncVisibility();
 
     document.querySelectorAll<HTMLElement>('div, section').forEach((el) => {
       if (isInsideStick(el) || el === rootEl || el === document.body || el === document.documentElement) {
@@ -223,17 +251,6 @@ export function mountMobileControls(options?: {
         }
       }
     });
-  };
-
-  const resetStick = () => {
-    state.x = 0;
-    state.y = 0;
-    state.active = false;
-    activePointerId = null;
-    currentOffsetX = 0;
-    currentOffsetY = 0;
-    applyKnobTransform(true);
-    options?.onMoveChange?.({ ...state });
   };
 
   const handlePointerMoveClient = (clientX: number, clientY: number) => {
@@ -264,7 +281,7 @@ export function mountMobileControls(options?: {
   };
 
   const onPointerDown = (e: PointerEvent) => {
-    if (!detectMobileDevice()) return;
+    if (!detectMobileDevice() || !battleActive) return;
     e.preventDefault();
     e.stopPropagation();
     activePointerId = e.pointerId;
@@ -291,23 +308,24 @@ export function mountMobileControls(options?: {
   baseEl.addEventListener('pointerup', onPointerUpOrCancel, { passive: false });
   baseEl.addEventListener('pointercancel', onPointerUpOrCancel, { passive: false });
 
-  const onResize = () => adjustLayoutForMobile(detectMobileDevice());
+  const onResize = () => adjustLayoutForMobile();
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', onResize);
 
   const observer = new MutationObserver(() => {
-    if (detectMobileDevice()) {
+    if (detectMobileDevice() && battleActive) {
       hideArrowElements(true);
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
-  onResize();
+  adjustLayoutForMobile();
 
   return {
     getStickVector: () => ({ ...state }),
     isMobileDevice: detectMobileDevice,
-    updateUiScale: onResize,
+    setBattleActive,
+    updateUiScale: adjustLayoutForMobile,
     destroy: () => {
       observer.disconnect();
       baseEl.removeEventListener('pointerdown', onPointerDown);
