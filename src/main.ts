@@ -7,7 +7,6 @@ const __mobileControls = typeof window !== 'undefined' ? mountMobileControls({ o
 (window as any).__tougenSetBattleActive = (active: boolean) => __mobileControls?.setBattleActive(active);
 (window as any).__tougenSyncBattleMobile = (inBattle: boolean) => __mobileControls?.setBattleActive(Boolean(inBattle));
 (window as any).__tougenMobileStick = () => __mobileStickState;
-typeof window !== 'undefined' ? mountMobileControls({ onMoveChange: (vec) => { __mobileStickState = vec; } }) : null;
 export interface InputSnapshot {
   moveX: number;
   moveZ: number;
