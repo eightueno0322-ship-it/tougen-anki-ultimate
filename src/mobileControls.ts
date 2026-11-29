@@ -57,7 +57,7 @@ export function mountMobileControls(options?: {
 
   styleEl.textContent = `
     :root {
-      --ui-scale: 1;
+      --ui-scale: 1.25;
       --edge-pad: 6px;
     }
 
@@ -99,8 +99,8 @@ export function mountMobileControls(options?: {
       position: fixed !important;
       left: 16px !important;
       bottom: 16px !important;
-      width: 96px !important;
-      height: 96px !important;
+      width: 156px !important;
+      height: 156px !important;
       z-index: 2147483647 !important;
       zoom: 1 !important;
       transform: none !important;
@@ -130,8 +130,8 @@ export function mountMobileControls(options?: {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 40px;
-      height: 40px;
+      width: 64px;
+      height: 64px;
       margin-left: -20px;
       margin-top: -20px;
       transform: translate3d(0px, 0px, 0px);
@@ -281,8 +281,8 @@ export function mountMobileControls(options?: {
     const offsetTop = vv ? vv.offsetTop : 0;
     const offsetLeft = vv ? vv.offsetLeft : 0;
 
-    const width = rect.width || 96;
-    const height = rect.height || 96;
+    const width = rect.width || 156;
+    const height = rect.height || 156;
     const centerX = rect.left + offsetLeft + width / 2;
     const centerY = rect.top + offsetTop + height / 2;
     const maxRadius = Math.max(18, width * 0.34);

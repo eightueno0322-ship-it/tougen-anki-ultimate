@@ -2611,8 +2611,8 @@ function consumeInput(): InputSnapshot {
     (keysDown.has("KeyD") || keysDown.has("ArrowRight") ? 1 : 0) -
     (keysDown.has("KeyA") || keysDown.has("ArrowLeft") ? 1 : 0);
 
-  const moveX = THREE.MathUtils.clamp(keyRight + touchMoveState.x, -1, 1);
-  const moveZ = THREE.MathUtils.clamp(keyForward + touchMoveState.z, -1, 1);
+  const moveX = THREE.MathUtils.clamp(keyRight + touchMoveState.x + (__mobileStickState.active ? __mobileStickState.x : 0), -1, 1);
+  const moveZ = THREE.MathUtils.clamp(keyForward + touchMoveState.z + (__mobileStickState.active ? -__mobileStickState.y : 0), -1, 1);
 
   const mouseLeftJustPressed = clickPressedInFrame || justPressed.has("MouseLeft");
   const lightAttackPressed =
