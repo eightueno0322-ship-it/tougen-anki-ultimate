@@ -57,7 +57,7 @@ export function mountMobileControls(options?: {
 
   styleEl.textContent = `
     :root {
-      --ui-scale: 1.55;
+      --ui-scale: 1.25;
       --edge-pad: 6px;
     }
 
@@ -99,8 +99,8 @@ export function mountMobileControls(options?: {
       position: fixed !important;
       left: 16px !important;
       bottom: 16px !important;
-      width: 208px !important;
-      height: 208px !important;
+      width: 172px !important;
+      height: 172px !important;
       z-index: 2147483647 !important;
       zoom: 1 !important;
       transform: none !important;
@@ -130,8 +130,8 @@ export function mountMobileControls(options?: {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 84px;
-      height: 84px;
+      width: 68px;
+      height: 68px;
       margin-left: -20px;
       margin-top: -20px;
       transform: translate3d(0px, 0px, 0px);
@@ -277,14 +277,10 @@ export function mountMobileControls(options?: {
   // visualViewport のオフセットも考慮してタップ座標の縦ズレを防ぐ
   const handlePointerMoveClient = (clientX: number, clientY: number) => {
     const rect = baseEl.getBoundingClientRect();
-    const vv = window.visualViewport;
-    const offsetTop = vv ? vv.offsetTop : 0;
-    const offsetLeft = vv ? vv.offsetLeft : 0;
-
-    const width = rect.width || 208;
-    const height = rect.height || 208;
-    const centerX = rect.left + offsetLeft + width / 2;
-    const centerY = rect.top + offsetTop + height / 2;
+    const width = rect.width || 172;
+    const height = rect.height || 172;
+    const centerX = rect.left + width / 2;
+    const centerY = rect.top + height / 2;
     const maxRadius = Math.max(18, width * 0.34);
 
     let dx = clientX - centerX;
