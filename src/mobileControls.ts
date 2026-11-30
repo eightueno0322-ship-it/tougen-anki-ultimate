@@ -142,7 +142,22 @@ export function mountMobileControls(options?: {
       box-sizing: border-box;
       pointer-events: none;
     }
-  `;
+  
+
+html.tougen-is-mobile,
+html.tougen-is-mobile body,
+#tougen-virtual-stick-root,
+#tougen-virtual-stick-root * {
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+#tougen-virtual-stick-root,
+#tougen-virtual-stick-root * {
+  touch-action: none !important;
+}
+`;
 
   let rootEl = document.getElementById(containerId) as HTMLDivElement | null;
   if (rootEl) {
@@ -283,7 +298,7 @@ export function mountMobileControls(options?: {
     const vvLeft = vv ? vv.offsetLeft : 0;
     const vvTop = vv ? vv.offsetTop : 0;
     const centerX = rect.left + width * 0.5 - vvLeft;
-    const centerY = rect.top + height * 0.5 + height * 0.14 - vvTop;
+    const centerY = rect.top + height * 0.5 + height * 0.28 - vvTop;
     const maxRadius = Math.max(18, width * 0.34);
 
     let dx = (clientX - vvLeft) - centerX;

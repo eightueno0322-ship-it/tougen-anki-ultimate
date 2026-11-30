@@ -2040,8 +2040,32 @@ const touchControlsRoot = document.createElement("div");
 touchControlsRoot.style.cssText = `
   position: fixed; inset: 0; pointer-events: none; display: none; z-index: 27;
   user-select: none; -webkit-user-select: none; touch-action: none;
+
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
 `;
 uiRoot.appendChild(touchControlsRoot);
+
+const iosCalloutStyle = document.createElement("style");
+iosCalloutStyle.id = "tougen-ios-no-callout";
+iosCalloutStyle.textContent = `
+  html, body, canvas, button, input {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+`;
+document.head.appendChild(iosCalloutStyle);
+document.addEventListener("contextmenu", (e) => {
+  if ((e.target as HTMLElement | null)?.closest("#tougen-virtual-stick-root") || (typeof touchControlsRoot !== "undefined" && touchControlsRoot.contains(e.target as Node))) {
+    e.preventDefault();
+  }
+}, { passive: false });
+
 
 const touchMoveState = { x: 0, z: 0 };
 let touchLightAttackPressed = false;
