@@ -1751,8 +1751,46 @@ sniperScopeOverlay.innerHTML = `
 uiRoot.appendChild(sniperScopeOverlay);
 const scopeRangeReadoutEl = sniperScopeOverlay.querySelector("#scope-range-readout") as HTMLDivElement;
 
+
+const hitBoxHelpers = new Map<string, THREE.Box3Helper>();
+function triggerHitBoxFlash(target: any): void {
+  if (!target || !target.rig || !target.rig.root || typeof scene === "undefined") return;
+  const key = String(target.id ?? target.name ?? target.rig.root.uuid);
+  let helper = hitBoxHelpers.get(key);
+  if (!helper) {
+    const box = new THREE.Box3().setFromObject(target.rig.root);
+    helper = new THREE.Box3Helper(box, new THREE.Color(0xff2a55));
+    helper.visible = false;
+    scene.add(helper);
+    hitBoxHelpers.set(key, helper);
+  }
+  helper.box.setFromObject(target.rig.root);
+  helper.visible = true;
+}
+function updateHitBoxHelpers(fighters: any[]): void {
+  const activeIds = new Set<string>();
+  for (const c of fighters || []) {
+    if (!c || !c.rig || !c.rig.root) continue;
+    const key = String(c.id ?? c.name ?? c.rig.root.uuid);
+    const helper = hitBoxHelpers.get(key);
+    if (!helper) continue;
+    if ((c.hitFlashTimer ?? 0) > 0) {
+      activeIds.add(key);
+      helper.box.setFromObject(c.rig.root);
+      helper.visible = true;
+    } else {
+      helper.visible = false;
+    }
+  }
+  for (const [key, helper] of hitBoxHelpers.entries()) {
+    if (!activeIds.has(key)) {
+      helper.visible = false;
+    }
+  }
+}
+
 const matchBar = document.createElement("div");
-matchBar.style.cssText = "position:fixed;top:48px;left:16px;z-index:35;display:flex;gap:8px;flex-wrap:wrap;pointer-events:auto;";
+matchBar.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;padding:10px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.18);background:rgba(15,18,28,0.86);max-width:820px;pointer-events:auto;";
 const makeMatchBtn = (text: string, bg: string, onClick: () => void) => {
   const b = document.createElement("button");
   b.type = "button";
@@ -2264,6 +2302,7 @@ function primaryBtnStyle(bg: string): string {
 
 function renderHomeOverlay(): void {
   homeOverlay.innerHTML = "";
+  homeOverlay.appendChild(matchBar);
 
   const headerRow = document.createElement("div");
   headerRow.style.cssText = "text-align:center; max-width:820px;";
@@ -3778,6 +3817,7 @@ function syncRigVisuals(c: Combatant, dt: number, nowSec = 0): void {
     }
   }
 
+  if (typeof updateHitBoxHelpers === "function") updateHitBoxHelpers([c]);
   const flashFactor = c.hitFlashTimer > 0 ? Math.min(1, c.hitFlashTimer / 0.12) : 0;
   c.rig.root.traverse((o: THREE.Object3D) => {
     const mesh = o as THREE.Mesh;
@@ -4830,6 +4870,7 @@ function applyDamage(
     addRageFromStruggle(defender, Math.min(24, finalDmg * 0.032));
   }
   defender.hitFlashTimer = 0.11;
+  triggerHitBoxFlash(defender);
   soundEngine.playBrutalHit(isGuarding, rawDamage >= 170);
 
   if (attacker.isPlayer) {

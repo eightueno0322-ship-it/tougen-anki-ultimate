@@ -279,12 +279,15 @@ export function mountMobileControls(options?: {
     const rect = baseEl.getBoundingClientRect();
     const width = rect.width || 136;
     const height = rect.height || 136;
-    const centerX = rect.left + width / 2;
-    const centerY = rect.top + height / 2 + height * 0.14;
+    const vv = window.visualViewport;
+    const vvLeft = vv ? vv.offsetLeft : 0;
+    const vvTop = vv ? vv.offsetTop : 0;
+    const centerX = rect.left + width * 0.5 - vvLeft;
+    const centerY = rect.top + height * 0.5 + height * 0.14 - vvTop;
     const maxRadius = Math.max(18, width * 0.34);
 
-    let dx = clientX - centerX;
-    let dy = clientY - centerY;
+    let dx = (clientX - vvLeft) - centerX;
+    let dy = (clientY - vvTop) - centerY;
     const dist = Math.hypot(dx, dy);
 
     if (dist > maxRadius && dist > 0) {
