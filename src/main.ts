@@ -1695,6 +1695,25 @@ combatStatsHud.innerHTML = `
 `;
 uiRoot.appendChild(combatStatsHud);
 
+const compactHudStyle = document.createElement("style");
+compactHudStyle.id = "tougen-compact-hud-style";
+compactHudStyle.textContent = `
+  #combo-badge-box {
+    padding: 5px 9px !important;
+    border-radius: 8px !important;
+  }
+  #combo-count-value {
+    font-size: 20px !important;
+  }
+  [data-tougen-compact="1"],
+  .tougen-name-plate,
+  .tougen-rage-meter {
+    transform-origin: top left;
+  }
+`;
+document.head.appendChild(compactHudStyle);
+
+
 const pcHideTouchStyle = document.createElement("style");
 pcHideTouchStyle.id = "tougen-pc-hide-touch-ui";
 pcHideTouchStyle.textContent = `
@@ -1947,14 +1966,15 @@ function renderMatchResultModal(forceOpen = false): void {
 }
 
 const rageHud = document.createElement("div");
-rageHud.style.cssText = "position:fixed;bottom:76px;left:16px;z-index:24;background:rgba(15,15,20,0.88);border:1px solid rgba(255,42,75,0.55);border-radius:10px;padding:9px 13px;color:#fff;font-size:12px;min-width:265px;display:none;";
+rageHud.style.cssText = "position:fixed;bottom:64px;left:12px;z-index:24;background:rgba(15,15,20,0.84);border:1px solid rgba(255,42,75,0.48);border-radius:7px;padding:5px 8px;color:#fff;font-size:10px;line-height:1.35;min-width:168px;max-width:210px;display:none;";
 uiRoot.appendChild(rageHud);
 
 const topHud = document.createElement("div");
 topHud.style.cssText = `
-  position: absolute; top: 14px; left: 16px; right: 150px;
-  display: none; justify-content: space-between; gap: 12px; z-index: 22;
-`;
+  position: absolute; top: 8px; left: 12px; right: 150px;
+  display: none; justify-content: space-between; gap: 8px; z-index: 22;
+
+  transform: scale(0.82); transform-origin: top left;`;
 uiRoot.appendChild(topHud);
 
 function createStatusCard(title: string, alignRight = false): {
