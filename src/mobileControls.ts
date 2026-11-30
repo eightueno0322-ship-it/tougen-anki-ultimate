@@ -280,7 +280,7 @@ export function mountMobileControls(options?: {
     const width = rect.width || 136;
     const height = rect.height || 136;
     const centerX = rect.left + width / 2;
-    const centerY = rect.top + height / 2;
+    const centerY = rect.top + height / 2 + height * 0.14;
     const maxRadius = Math.max(18, width * 0.34);
 
     let dx = clientX - centerX;
