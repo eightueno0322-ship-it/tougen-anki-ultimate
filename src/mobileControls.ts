@@ -244,6 +244,7 @@ html.tougen-is-mobile body,
   };
 
   const syncVisibility = () => {
+    (window as any).__tougenIsMobile = detectMobileDevice;
     const mobile = detectMobileDevice();
     document.documentElement.classList.toggle('tougen-is-mobile', mobile);
 

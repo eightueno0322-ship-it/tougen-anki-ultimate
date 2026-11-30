@@ -1653,7 +1653,7 @@ uiRoot.appendChild(audioToggleBar);
 // コンボ数・ヒット統計・与ダメージHUD（右側に常時表示）
 const combatStatsHud = document.createElement("div");
 combatStatsHud.style.cssText = `
-  position: fixed; top: 54px; right: 16px; width: 214px;
+  position: fixed; top: 84px; right: 16px; width: 214px;
   display: none; flex-direction: column; align-items: flex-end; gap: 6px;
   z-index: 23; pointer-events: none;
 `;
@@ -1694,6 +1694,22 @@ combatStatsHud.innerHTML = `
   </div>
 `;
 uiRoot.appendChild(combatStatsHud);
+
+const pcHideTouchStyle = document.createElement("style");
+pcHideTouchStyle.id = "tougen-pc-hide-touch-ui";
+pcHideTouchStyle.textContent = `
+  html:not(.tougen-is-mobile) #tougen-virtual-stick-root,
+  html:not(.tougen-is-mobile) #touch-controls,
+  html:not(.tougen-is-mobile) #toggle-touch-btn,
+  html:not(.tougen-is-mobile) [id^="btn-"].touch-btn,
+  html:not(.tougen-is-mobile) .touch-controls,
+  html:not(.tougen-is-mobile) .virtual-pad {
+    display: none !important;
+    pointer-events: none !important;
+  }
+`;
+document.head.appendChild(pcHideTouchStyle);
+
 
 const comboCountValueEl = combatStatsHud.querySelector("#combo-count-value") as HTMLDivElement;
 const comboTimerBarEl = combatStatsHud.querySelector("#combo-timer-bar") as HTMLDivElement;
@@ -2281,9 +2297,11 @@ btnQ.addEventListener("pointerleave", () => {
 });
 
 function refreshTouchVisibility(): void {
-  const isTouchCapable =
-    "ontouchstart" in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 900;
-  touchControlsRoot.style.display = !homeVisible && isTouchCapable ? "block" : "none";
+  const isMobile = typeof (window as any).__tougenIsMobile === "function"
+    ? Boolean((window as any).__tougenIsMobile())
+    : (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+  touchControlsRoot.style.display = !homeVisible && isMobile ? "block" : "none";
 }
 
 // --- Home Screen ---
