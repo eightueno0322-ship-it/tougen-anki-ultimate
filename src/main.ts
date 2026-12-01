@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SceneController } from "./core/SceneController";
 
 // ==========================================
 // 1. キャラクター & 血蝕解放 & 暴走・炎鬼定義
@@ -1250,10 +1251,10 @@ function pushBattleLog(msg: string): void {
 
 function escapeHtml(s: string): string {
   return s
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // 通信ステータスバッジ
@@ -1551,10 +1552,30 @@ resultCard.style.cssText = `
 `;
 resultOverlay.appendChild(resultCard);
 
+const sceneController = new SceneController({
+  onPhaseChange(nextPhase) {
+    battleActive = nextPhase === "PLAYING";
+    if (nextPhase !== "RESULT") {
+      resultOverlay.style.display = "none";
+    }
+  },
+  onStartEpisode(episodeIndex) {
+    applyStoryEpisodeSetup(episodeIndex);
+  },
+  onRetryMatch() {
+    startCurrentModeBattle();
+  },
+  onAdvanceEpisode(nextEpisodeIndex) {
+    applyStoryEpisodeSetup(nextEpisodeIndex);
+  },
+});
+
 function showMatchResult(playerWon: boolean): void {
   if (matchResultShown) return;
   matchResultShown = true;
   battleActive = false;
+  sceneController.setMode(currentMode === "story" ? "story" : currentMode === "online" ? "online" : "versus");
+  sceneController.finishMatch(playerWon);
 
   if (!careerCommittedForMatch) {
     careerCommittedForMatch = true;
@@ -1600,7 +1621,7 @@ function showMatchResult(playerWon: boolean): void {
 
   const retryBtn = makeMiniBtn("もう一度戦う", () => {
     resultOverlay.style.display = "none";
-    startCurrentModeBattle();
+    sceneController.retryMatch();
   });
 
   if (currentMode === "story" && playerWon && saveData.selectedEpisodeIndex + 1 < STORY_EPISODES.length) {
@@ -1608,6 +1629,7 @@ function showMatchResult(playerWon: boolean): void {
       resultOverlay.style.display = "none";
       saveData.selectedEpisodeIndex += 1;
       persistSaveData(saveData);
+      sceneController.setEpisodeIndex(saveData.selectedEpisodeIndex);
       startStoryEpisode(saveData.selectedEpisodeIndex);
     });
     actionWrap.appendChild(nextEpBtn);
@@ -1633,13 +1655,10 @@ function resetMatchCounters(): void {
   careerCommittedForMatch = false;
   matchDamageDealt = 0;
   battleActive = true;
+  sceneController.setPhase("PLAYING");
 }
 
-function startStoryEpisode(index: number): void {
-  const safeIdx = Math.max(0, Math.min(STORY_EPISODES.length - 1, index));
-  saveData.selectedEpisodeIndex = safeIdx;
-  persistSaveData(saveData);
-
+function applyStoryEpisodeSetup(safeIdx: number): void {
   const ep = STORY_EPISODES[safeIdx];
   buildStage(ep.stageTheme);
   clearAllFighters();
@@ -1666,6 +1685,14 @@ function startStoryEpisode(index: number): void {
   modeBadge.textContent = `${ep.chapter}：${ep.title}`;
   pushBattleLog(`${ep.chapter}「${ep.title}」開始！`);
   if (ep.introLines[0]) pushBattleLog(ep.introLines[0]);
+}
+
+function startStoryEpisode(index: number): void {
+  const safeIdx = Math.max(0, Math.min(STORY_EPISODES.length - 1, index));
+  saveData.selectedEpisodeIndex = safeIdx;
+  persistSaveData(saveData);
+  sceneController.setMode("story");
+  sceneController.startEpisode(safeIdx, "story");
 }
 
 function startVersusBattle(isOnline = false): void {
