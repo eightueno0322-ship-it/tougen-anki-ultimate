@@ -2,6 +2,13 @@ import { Fighter } from "../entities/Fighter";
 import { InputManager } from "../core/InputManager";
 export class HudController {
 constructor(input: InputManager, onRetry: () => void) {
+const isMobileTouch = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+["touch-controls", "toggle-touch-btn", "btn-light", "btn-heavy", "btn-dodge", "btn-guard", "btn-jump"].forEach((id) => {
+  const el = document.getElementById(id) as HTMLElement | null;
+  if (el && !isMobileTouch) {
+    el.style.display = "none";
+  }
+});
 document.getElementById("retry-btn")?.addEventListener("click", () => { this.hideBanner(); onRetry(); });
 document.getElementById("toggle-touch-btn")?.addEventListener("click", () => input.toggleTouchUI());
 const bind = (id: string, act: "jump" | "dodge" | "light" | "heavy" | "guard") => {
