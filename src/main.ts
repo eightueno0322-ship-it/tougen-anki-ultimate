@@ -452,11 +452,11 @@ class SoundEngine {
       const freq = bassPattern[this.bgmStep % bassPattern.length];
       this.bgmStep++;
 
-      const osc = ctx.createOscillator();
+      const osc = this.ctx.createOscillator();
       osc.type = "triangle";
       osc.frequency.setValueAtTime(freq, now);
 
-      const gain = ctx.createGain();
+      const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.07, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
 
@@ -1250,10 +1250,10 @@ function pushBattleLog(msg: string): void {
 
 function escapeHtml(s: string): string {
   return s
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 // 通信ステータスバッジ
